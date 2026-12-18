@@ -2,7 +2,7 @@
 
 English | [简体中文](Guide.zh-CN.md)
 
-**Applies to:** CloudOmit 0.1.0 on macOS 14 or later<br>
+**Applies to:** CloudOmit 0.1.1 on macOS 14 or later<br>
 **License:** MIT<br>
 **Project and releases:** [GitHub releases](https://github.com/PuerJJJ/CloudOmit/releases)
 
@@ -30,6 +30,14 @@ Important defaults and boundaries:
   no folder scope in which to act.
 - The first launch does not change folders. Existing candidates
   require manual confirmation.
+- Before anything is monitored or changed on a fresh installation, a blocking
+  safety notice explains the risks. CloudOmit starts only after you check the
+  acknowledgement and continue; choosing Quit leaves the system untouched.
+- CloudOmit automatically detects active iCloud sync locations (iCloud Drive,
+  plus Documents and Desktop when Desktop & Documents sync is enabled) with
+  public URL resource values. It also performs a **read-only** search for
+  known cache folders that macOS already marks as excluded. Detection never
+  adds a project, excludes, or restores anything automatically.
 - A project root must be a strict subfolder of iCloud Drive, or of an
   iCloud-synced Desktop or Documents location. The iCloud containers
   themselves cannot be roots.
@@ -57,7 +65,7 @@ recover content that another device removed.
 
 ## 2. Install and verify the app
 
-CloudOmit 0.1.0 is distributed as a universal build for Apple silicon and
+CloudOmit 0.1.1 is distributed as a universal build for Apple silicon and
 Intel Macs in DMG and ZIP form. Obtain it only from the project's release page.
 
 The release is **ad hoc signed and not notarized by Apple**. macOS may therefore
@@ -93,11 +101,49 @@ CloudOmit has a menu bar item (`MenuBarExtra`) for quick at-a-glance access and
 a management window with a sidebar. The menu bar item summarizes status; use
 the sidebar to review scopes, decisions, and settings.
 
+### First-run safety notice
+
+CloudOmit is intended for people who can tell source code and important
+documents from rebuildable caches. If you do not understand iCloud exclusions
+or cannot judge whether a folder can be rebuilt, do not use this tool. A
+blocking notice appears before monitoring starts. It explains that iCloud may
+remove cloud and other-device copies, that restore cannot bring back history,
+and that backups are off by default. The Continue button stays disabled until
+the acknowledgement checkbox is selected. Nothing is scanned or changed before
+that confirmation. The menu bar item shows a shield and routes to the notice
+while confirmation is pending.
+
+### Menu bar display and icons
+
+The default **Menu Bar Display** is **Speed + % + Items**. It shows a smaller
+monospaced metric line, for example `↓ 1.2 MB/s · 72% · 162` for a download or
+`↑ 2.2 MB/s · 72% · 162` for an upload; when both directions are active, both
+speeds appear. The item count is the batch total reported by macOS, **not the
+number of files remaining**, and the speed is the system-reported transfer
+rate. You can switch to Icon Only, Percentage, Transfer Speed, or Item Count
+in Settings > General.
+
+The menu bar icon distinguishes states: `icloud.and.arrow.up` while uploading,
+`checkmark.icloud.fill` briefly when an upload finishes, and
+`icloud.and.arrow.down` while downloading. Error or stalled evidence shows an
+exclamation icon; paused rules show a pause icon; a refresh returns to the
+idle iCloud icon. A finished icon only reflects locally observed progress, not
+confirmation that every device has the file.
+
+### Window material
+
+In **Settings > General > Window Material**, choose **Translucent Glass**
+(default) to let the desktop show through a frosted window and glass cards, or
+**Classic Opaque** for a solid window. Appearance (System, Light, Dark) is set
+separately. If macOS Accessibility has **Reduce Transparency** enabled,
+CloudOmit automatically uses the opaque appearance. Real glass uses native
+materials; the README screenshots use an illustrative desktop backdrop.
+
 ### Sidebar areas
 
 | Area | What it is for |
 | --- | --- |
-| **Overview** | Current status, totals, and items needing attention. |
+| **Overview** | Current status, totals, detected iCloud locations, existing exclusions found read-only, and items needing attention. |
 | **Transfers** | Observed transfer activity and progress. |
 | **Projects** | Registered project roots and each project's automatic-exclusion switch. |
 | **Local folders** | Folders to review, excluded folders, and manual-restore exceptions. |
@@ -107,6 +153,11 @@ the sidebar to review scopes, decisions, and settings.
 
 Control wording can vary with the macOS version and app state. Rely on the
 meaning above rather than assuming an unshown button or automated action.
+
+The Rules list scrolls independently and its toggles remain usable while a
+background project check continues. A rule change is saved immediately and
+requests a follow-up scan; it does not mean an old scan is still blocking the
+window. Rule controls are disabled only when local settings are locked.
 
 ### Permissions and integrations
 
@@ -182,6 +233,12 @@ Existing folders are not changed just because the app launched or a root was
 added. Review the proposed scope and each candidate. Confirm an existing
 candidate manually only when you understand the iCloud consequence. Backups do
 not authorize a change on your behalf.
+
+Auto-detection on Overview is an additional preview, not permission to change
+those folders. Already-excluded items found there were marked by macOS or an
+earlier action; CloudOmit only lists their path, known cache rule, file count,
+and logical size. Add the parent project under Projects if you want to review,
+restore, or manage them.
 
 If CloudOmit reports an item as not synced, cloud state unclear or unknown,
 changed, replaced, not fully local, shared, conflicted, sensitive, bundled, or
@@ -512,6 +569,35 @@ outstanding files or bytes. An indeterminate row means the available evidence
 is insufficient, and iCloud may still be propagating after the UI looks
 finished.
 
+### What does automatic iCloud detection do on startup?
+
+CloudOmit reads public URL resource values to list iCloud Drive, plus
+Documents and Desktop when they are actively synced. It then performs a
+bounded, read-only scan of those locations for known cache directories that
+already carry the excluded-from-sync flag. Overview shows their logical size
+and file count. This detection does not register a project, change a flag,
+restore a folder, or read iCloud's private databases. If the read-only scan
+reaches its entry limit or a location cannot be read, the panel says results
+may be incomplete. Add a parent project to review or restore a discovered
+folder.
+
+### Why do I see two different cloud icons in the menu bar?
+
+`icloud.and.arrow.up` means an upload is in progress. `checkmark.icloud.fill`
+appears when the observed upload finishes (briefly, while the completed
+reading remains active). A generic iCloud icon means no recent activity is
+reported. The default combined text shows upload/download speed, percentage,
+and batch item count together; item count is not remaining work. You can
+change this under Settings > General > Menu Bar Display.
+
+### Does the window have a transparent glass effect?
+
+Yes. **Settings > General > Window Material** defaults to **Translucent
+Glass**; choose **Classic Opaque** if you prefer a solid surface. macOS
+Accessibility **Reduce Transparency** automatically falls back to opaque. The
+glass background depends on the desktop behind the window, while the README
+preview uses a synthetic backdrop to avoid showing personal desktop content.
+
 ### Will opening CloudOmit at login enable automatic exclusions?
 
 No. `SMAppService` controls login startup only. Automation is a separate,
@@ -526,7 +612,7 @@ available for the selection. Use CloudOmit's management window instead.
 
 ### Why does macOS say CloudOmit cannot be opened?
 
-Version 0.1.0 is ad hoc signed and not notarized. First verify the SHA-256
+Version 0.1.1 is ad hoc signed and not notarized. First verify the SHA-256
 digest against `SHA256SUMS.txt` from the official release. Only if it matches
 and you trust the build, use **System Settings > Privacy & Security > Open
 Anyway** after attempting to open the app. Never disable Gatekeeper or System

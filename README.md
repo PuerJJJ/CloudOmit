@@ -4,47 +4,91 @@
 
 English · [简体中文](README.zh-CN.md)
 
-**Keep your projects in iCloud Drive and their rebuildable caches on your Mac.** CloudOmit is a native menu bar app that shows the transfer activity macOS reports and lets you review cache folders without renaming or moving your projects.
+**Keep your projects in iCloud Drive and their rebuildable caches on your Mac.** CloudOmit is a native macOS menu bar app that shows the transfer activity macOS reports, detects active iCloud sync locations, previews cache folders read-only, and lets you review exclusions without moving projects or changing development paths.
 
-[**Download v0.1.0**](https://github.com/PuerJJJ/CloudOmit/releases/tag/v0.1.0) · [DMG](https://github.com/PuerJJJ/CloudOmit/releases/download/v0.1.0/CloudOmit-0.1.0-universal.dmg) · [ZIP](https://github.com/PuerJJJ/CloudOmit/releases/download/v0.1.0/CloudOmit-0.1.0-universal.zip) · [SHA-256](https://github.com/PuerJJJ/CloudOmit/releases/download/v0.1.0/SHA256SUMS.txt) · [User guide](docs/Guide.md) · [MIT](LICENSE)
+[**Download v0.1.1**](https://github.com/PuerJJJ/CloudOmit/releases/tag/v0.1.1) · [DMG](https://github.com/PuerJJJ/CloudOmit/releases/download/v0.1.1/CloudOmit-0.1.1-universal.dmg) · [ZIP](https://github.com/PuerJJJ/CloudOmit/releases/download/v0.1.1/CloudOmit-0.1.1-universal.zip) · [SHA-256](https://github.com/PuerJJJ/CloudOmit/releases/download/v0.1.1/SHA256SUMS.txt) · [User guide](docs/Guide.md) · [MIT](LICENSE)
 
 macOS 14+ · Apple silicon + Intel · SwiftUI & AppKit · English / 简体中文
 
-> **Before excluding anything:** iCloud may remove the cloud copy and the copy on other devices. Check for unique work elsewhere and keep an independent backup. Restore queues the **current local contents** for sync, not an older version. Automatic exclusion and local backups are off by default.
+> **Not for people who are unsure what they are doing.** CloudOmit changes iCloud sync state. **Excluding a folder may remove its cloud copy and copies on other devices; restoring only requeues the current local contents for sync — it is not undo and cannot recover older versions.** If you cannot tell whether a folder can be regenerated, do not use this tool, or ask someone experienced to check first. Keep an independent backup of important work. Automatic exclusion and local backups are off by default, and a blocking safety notice must be acknowledged before first use.
 
-![CloudOmit overview with simulated upload and cache counts](docs/images/overview-en.png)
+![CloudOmit overview with illustrative data and a translucent glass interface](docs/images/overview-en.png)
 
-*The interface is real. The projects, file names and transfer data in the screenshots are examples.*
+*The interface is from the real app build; projects, file paths and transfer readings are examples. The backdrop is synthetic artwork used to illustrate glass material, not a capture of your desktop.*
 
-## Install without compiling
+## What problem it solves
 
-1. Download the DMG or ZIP and the checksum list from the same [release](https://github.com/PuerJJJ/CloudOmit/releases/tag/v0.1.0). Check your download against the corresponding line. For example:
+CloudOmit grew out of a real iCloud troubleshooting case. Many code projects lived in iCloud Drive or iCloud-synced Documents, and dependencies, virtual environments and build products (`node_modules`, `DerivedData`, `.venv`, and similar caches) produced a very large number of small files. macOS repeatedly showed **“Uploading 62,032 items”** at **8.49 GB / 8.81 GB**; the count moved between roughly fifty and sixty thousand items, and every day the final batch looked like it was uploading forever. Switching Wi‑Fi, using a phone hotspot, restarting apps, and ordinary connectivity checks did not reliably resolve it. Connectivity could work while iCloud’s own background queue, metadata submission, or cloud state still made no progress. It would therefore be wrong to claim that every stall is purely a network problem — or that removing one directory will always repair iCloud.
+
+CloudOmit targets the **avoidable part of that workload**:
+
+- **Projects stay where they are.** It does not move projects out of iCloud, change project paths, replace directories with symlinks, delete `node_modules` and force a reinstall, edit private iCloud databases, or restart sync daemons.
+- **Only reviewed rebuildable caches can be excluded.** It sets the public Foundation `ubiquitousItemIsExcludedFromSync` property on eligible cache subfolders inside a project you explicitly register. Source code, notes, package bundles, `.git`, credentials and other protected content are not eligible targets.
+- **Less work for iCloud to carry.** Dependencies and build artifacts that can be regenerated no longer have to travel through iCloud, while your project source and documents can remain in place and in sync. The size shown is a local logical-size estimate, not a promise about iCloud quota.
+- **Inspect first.** Automatic discovery is read-only; existing caches require review; automatic handling is opt-in per project. CloudOmit checks identity, ancestors, cloud state and the directory tree, then revalidates before and after a change.
+
+**What it does not do:** CloudOmit is not an iCloud repair service. It cannot force an upload, fix iCloud’s daemon or server state, or guarantee that every stuck queue finishes. If the iCloud service, account state or system background processing itself is unhealthy, use Apple’s support path; CloudOmit does not replace system diagnosis and does not claim a single root cause for every stall.
+
+## What is new in v0.1.1
+
+- **Blocking first-run safety notice:** a fresh install — and the first launch after upgrading from v0.1.0 — shows the risk notice before anything runs. Project watching, scans and changes do not start until “I Understand — Continue” is enabled by the checkbox. The menu bar shows a shield and a pending panel until then; quitting leaves the system untouched.
+- **Automatic iCloud location detection:** public URL resource values identify active **iCloud Drive, Documents, and Desktop** sync locations. Only active, non-excluded locations are shown; no private database is read.
+- **Read-only detection of existing exclusions:** in the background, CloudOmit looks for known cache folders that macOS already marks as excluded and shows their count, file count and logical size on Overview. It never auto-adds a project or restores/excludes anything. If an entry limit is reached or a location cannot be read, the UI says results may be incomplete.
+- **Translucent glass material:** the default window uses native translucent glass, with **Settings → General → Window Material** offering **Translucent Glass (Default)** or **Classic Opaque**. macOS Reduce Transparency automatically falls back to opaque for readability.
+- **Smaller, more complete menu bar display:** default **Speed + % + Items** shows a compact monospaced line such as `↓ 1.2 MB/s · 72% · 162` or `↑ 2.2 MB/s · 72% · 162`; both directions appear when both are active. Uploading uses `icloud.and.arrow.up`; a completed upload briefly shows `checkmark.icloud.fill`. The item count is the reported batch total, not remaining files. Icon Only, Percentage, Transfer Speed, and Item Count remain available in Settings.
+- **Rule Center and responsiveness fixes:** scanning now walks local file metadata instead of asking the iCloud FileProvider for URL attributes per file; the Rules page is no longer disabled for the whole duration of a background scan, scrolls independently, and merges rapid rule edits into a follow-up scan.
+- **Measured speed-up:** on the same synthetic 100,000-file benchmark, the full scan dropped from `10.66 s` to `1.61 s`, and the scoped incremental scan from `52.46 ms` to `7.02 ms`. These are single warm samples on one machine, not a universal speed promise. See [performance notes](docs/Performance.md).
+
+## Download and install
+
+The release provides one universal build for Apple silicon and Intel Macs as either DMG or ZIP, plus `SHA256SUMS.txt`:
 
 ```sh
 cd ~/Downloads
-shasum -a 256 CloudOmit-0.1.0-universal.dmg
+shasum -a 256 CloudOmit-0.1.1-universal.dmg
 ```
 
-2. Open the DMG and drag CloudOmit into Applications, or unzip and move the app there. Launch it from Finder.
-3. **The public build is ad hoc signed, not Developer ID signed or notarized.** Gatekeeper may block it. Only if you trust the source and the digest matches, try opening once, then use **System Settings → Privacy & Security → Open Anyway** for this app if offered. Do not disable macOS security features. You can also build from source.
+1. Download the installer and checksum file from the same [release page](https://github.com/PuerJJJ/CloudOmit/releases/tag/v0.1.1). Compare the SHA-256 digest with the matching line; use the ZIP filename if you downloaded the ZIP.
+2. Open the DMG and drag CloudOmit into Applications, or unzip and move the app there, then launch from Finder.
+3. **The public build is ad hoc signed, not Developer ID signed or notarized by Apple.** Gatekeeper may block it on first launch. Only if you trust the source and checksum matches, follow the [user guide](docs/Guide.md) to use **System Settings → Privacy & Security → Open Anyway** for this app if offered. **Do not disable Gatekeeper, SIP, or strip security metadata.** If you cannot verify the download or do not accept an ad hoc signed build, build it from source instead.
+
+## What happens on first launch
+
+A safety notice window appears first and explains that:
+
+- exclusion can remove cloud and other-device copies;
+- source code, documents, photos, databases, `.git`, credentials and anything you cannot rebuild are not caches;
+- restore only requeues current local contents and cannot bring back history;
+- CloudOmit cannot force uploads or repair iCloud’s background service; and
+- local backups are off by default, so important data needs an independent backup.
+
+The Continue button remains disabled until the acknowledgement checkbox is checked. No monitoring, discovery scan or exclusion starts before that confirmation; quitting from the notice changes nothing. While confirmation is pending the menu bar shows `exclamationmark.shield.fill` and the popover routes to the notice.
+
+![First-run safety notice](docs/images/consent-en.png)
 
 ## First five minutes
 
-1. **Watch first.** The menu bar shows system-reported iCloud Drive activity. In Settings choose an icon, percentage, speed or item count. A batch count can go up or down; it is **not** the number of files left. Neither 100% nor a quiet menu proves a second device has the latest file.
-2. **Choose one project.** Use **Projects → Add project** inside iCloud Drive, or an iCloud-enabled Documents or Desktop. No roots are preselected. The first scan is read-only. A Git repository is fine as a root; its metadata is protected.
-3. **Review candidates.** Look at the paths, counts and estimated logical size under **Local folders**. Try a disposable cache first. Enable verified local copies under **Settings → Backup** before making changes if needed. CloudOmit does not promise a matching reduction in iCloud quota.
-4. **Opt in per project.** Only clearly new, recognized caches such as `node_modules` beside a package manifest are eligible. Startup checks can reapply a missing flag to a previously managed folder only if its identity and safety checks still match. Replacements, custom rules, ambiguous events and already-uploaded items need review or are refused.
-5. **Restore or pause.** Restore records an exception before requesting sync. Pausing, removing a project or quitting does not undo exclusions. Restore first if you want those folders to sync again.
+1. **Look read-only first.** After accepting the safety notice, Overview lists detected iCloud locations and existing known cache folders already marked excluded. Detection never adds projects or changes sync state. To review or restore a discovered folder, add its parent project under Projects.
+2. **Choose one project.** Use **Projects → Add project** inside iCloud Drive, or an iCloud-enabled Documents or Desktop. No real project is registered initially, and the first scan is read-only. A Git repository containing `.git` is fine as a root; its metadata is protected. You can also click a detected location chip on Overview to open the project picker there.
+3. **Review before changing.** Check paths, file counts and estimated logical size under **Local folders**. Try a disposable cache first. Enable verified local copies under **Settings → Backup** if needed. Backups are off by default, and the estimate is not a promise of equal iCloud quota reduction.
+4. **Opt in per project.** Only clearly new caches that match default built-in rules and pass the checks are eligible for automatic handling, such as `node_modules` next to a package manifest. Startup checks can reapply a missing flag only to the same recorded directory identity when current checks still pass. Rebuilt folders, custom rules, ambiguous events, existing cloud copies, or unknown upload/sharing state need review or are refused.
+5. **Restore or pause.** Restore records a persistent exception before requesting sync, so automation will not immediately exclude it again. It only requeues current local contents, not history. Pausing, removing a project or quitting does not undo exclusion flags; restore first if you want those folders to sync again.
 
-<img src="docs/images/menu-en.png" alt="Menu bar popover with sample readings" width="310">
+<img src="docs/images/menubar-en.png" alt="Compact menu bar example showing speed, percentage and batch items" width="366">
 
-## How it works
+![Menu bar popover with sample readings](docs/images/menu-en.png)
 
-- **97 built-in rules; 11 enabled for detection.** Project markers, directory-only patterns and per-project switches keep broad outputs such as `build`, `dist` and `.venv` out of automatic handling. [Full rule list](docs/Rules.md).
-- **No path tricks.** CloudOmit sets Foundation’s public `ubiquitousItemIsExcludedFromSync` property. No moved projects, replacement symlinks, private iCloud databases or daemon restarts. The app cannot repair iCloud, force an upload or determine a network fault from a stall.
-- **Conservative writes.** Identity, ancestors, cloud status and the directory tree are checked again before a change. Shared items, placeholders, bundles, protected data and unsafe links can block an operation. A successful readback verifies a local flag, not server convergence.
-- **Finder integration is optional.** Enable CloudOmit Finder in macOS extension settings, or use Finder’s Services menu. Both routes open a review in the host app. Menu placement, login items and availability depend on macOS and signing. Use the app if these integrations are unavailable.
-- **On-device state.** Global progress uses public system notifications; file details are scoped to registered projects. Settings, paths, exceptions and up to 300 activity entries are local. Backups may include full file contents. No analytics, third-party server or iCloud password.
+## Features and safety boundaries
+
+- **Built-in rules and manual review:** 97 built-in rules, with 11 enabled for detection by default. Broader artifacts such as `build`, `dist` and `.venv` require manual confirmation. [Full rule table](docs/Rules.md). The Rules list scrolls independently; toggling a rule saves immediately and requests a follow-up scan.
+- **No path tricks:** CloudOmit sets a public property only. It does not move projects, replace directories with symlinks, access private iCloud databases, or restart daemons. It cannot force uploads, repair iCloud background services, or infer a network fault from a stall alone.
+- **Revalidated writes:** identity, ancestors, cloud state and the tree are checked again before and after a change. Shared items, placeholders, bundles, protected content and unsafe links can block an operation. Readback confirms a local flag, not server convergence.
+- **Optional Finder integration:** enable CloudOmit Finder in macOS extension settings or use Finder’s Services menu. Both routes open a review in the host app. Menu placement, login items and availability depend on macOS and signing; use the main window when unavailable.
+- **Glass and appearance options:** choose **Translucent Glass (Default)** or **Classic Opaque** in **Settings → General → Window Material**. Appearance (System, Light, Dark) is separate. Translucent glass lets the desktop show through frosted surfaces; the real app uses system materials, while screenshots here use a synthetic backdrop.
+
+![Settings showing window material and combined menu bar options](docs/images/settings-en.png)
+
+- **On-device data:** global progress uses public system notifications; file details are limited to registered projects; discovery results stay in memory. Paths, rules, restore exceptions and up to 300 activity entries remain local, and backups may contain full file contents. No analytics or iCloud password is requested.
 
 <details><summary>Rules panel</summary>
 
@@ -52,9 +96,9 @@ shasum -a 256 CloudOmit-0.1.0-universal.dmg
 
 </details>
 
-## Build & verify
+## Build and verify
 
-Use Xcode 26+ with the macOS 26 SDK or newer and XcodeGen 2.41+. No third-party Swift dependencies. Run the CloudOmit scheme in Xcode after generating the project.
+Use Xcode 26+ with the macOS 26 SDK or newer and XcodeGen 2.41+. There are no third-party Swift dependencies. Generate the project and run the CloudOmit scheme in Xcode.
 
 ```sh
 brew install xcodegen
@@ -64,7 +108,9 @@ xcodebuild -project CloudOmit.xcodeproj -scheme CloudOmit -configuration Debug \
 open CloudOmit.xcodeproj
 ```
 
-[Validation & release commands](docs/Validation.md) · [100,000-file benchmark](docs/Performance.md) · [Architecture](docs/Architecture.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
+Local v0.1.1 validation: all 69 XCTest cases passed (including discovery, menu bar summary and rule-scroll implementation); a disposable real iCloud folder passed exclusion/restore and FSEvents end-to-end checks; read-only discovery on this Mac inspected 115,732 directory entries across three active locations in about 12 seconds and found 8 existing excluded caches; the exported Rules page had 6168 pt of scrollable content in a 339 pt viewport and scrolled to the bottom Build Artifacts/Testing sections. See [validation limits](docs/Validation.md) and [offline reproduction](docs/Validation.md#reproduce-offline-checks--复现离线检查).
+
+[User guide](docs/Guide.md) · [Validation & release commands](docs/Validation.md) · [Performance](docs/Performance.md) · [Architecture](docs/Architecture.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
 
 ## References
 

@@ -46,6 +46,7 @@ private enum AppearanceChoice: String, CaseIterable, Identifiable {
 }
 
 private enum MenuMetricChoice: String, CaseIterable, Identifiable {
+    case combined
     case icon
     case percent
     case speed
@@ -55,6 +56,8 @@ private enum MenuMetricChoice: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
+        case .combined:
+            return tr("Speed + % + Items (Default)", "速度 + 百分比 + 数量（默认）")
         case .icon:
             return tr("Icon Only", "仅图标")
         case .percent:
@@ -63,6 +66,22 @@ private enum MenuMetricChoice: String, CaseIterable, Identifiable {
             return tr("Transfer Speed", "传输速度")
         case .items:
             return tr("Item Count", "项目数量")
+        }
+    }
+}
+
+private enum VisualStyleChoice: String, CaseIterable, Identifiable {
+    case glass
+    case classic
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .glass:
+            return tr("Translucent Glass (Default)", "透明玻璃（默认）")
+        case .classic:
+            return tr("Classic Opaque", "经典纯色")
         }
     }
 }
@@ -116,12 +135,13 @@ struct PreferencesView: View {
     @Binding var backup: BackupMode
     @Binding var language: String
     @Binding var appearance: String
+    @Binding var visualStyle: String
     @Binding var menuMetric: String
     @Binding var notifications: Bool
 
     var body: some View {
         Form {
-            GeneralPreferencesSection(language: $language, appearance: $appearance, menuMetric: $menuMetric)
+            GeneralPreferencesSection(language: $language, appearance: $appearance, visualStyle: $visualStyle, menuMetric: $menuMetric)
             BackupPreferencesSection(backup: $backup)
             LoginItemPreferencesSection()
             NotificationPreferencesSection(notifications: $notifications)
@@ -130,6 +150,10 @@ struct PreferencesView: View {
             AboutPreferencesSection()
         }
         .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+        .panelSurface(cornerRadius: 18)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
@@ -137,6 +161,7 @@ struct PreferencesView: View {
 private struct GeneralPreferencesSection: View {
     @Binding var language: String
     @Binding var appearance: String
+    @Binding var visualStyle: String
     @Binding var menuMetric: String
 
     var body: some View {
@@ -159,6 +184,15 @@ private struct GeneralPreferencesSection: View {
             }
             .pickerStyle(.menu)
 
+            Picker(selection: $visualStyle) {
+                ForEach(VisualStyleChoice.allCases) { choice in
+                    Text(choice.title).tag(choice.rawValue)
+                }
+            } label: {
+                Label(tr("Window Material", "窗口材质"), systemImage: "drop.halffull")
+            }
+            .pickerStyle(.menu)
+
             Picker(selection: $menuMetric) {
                 ForEach(MenuMetricChoice.allCases) { choice in
                     Text(choice.title).tag(choice.rawValue)
@@ -167,6 +201,14 @@ private struct GeneralPreferencesSection: View {
                 Label(tr("Menu Bar Display", "菜单栏显示"), systemImage: "chart.bar")
             }
             .pickerStyle(.menu)
+
+            Text(tr(
+                "Glass makes the window translucent and lets the desktop show through behind frosted cards. If Reduce Transparency is enabled in macOS Accessibility settings, CloudOmit automatically uses the opaque appearance.",
+                "透明玻璃会让窗口透出桌面背景，卡片使用磨砂玻璃材质。若在 macOS“辅助功能”中开启了“降低透明度”，CloudOmit 会自动改用不透明外观。"
+            ))
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
         } header: {
             Text(tr("General", "通用"))
         }
@@ -178,6 +220,15 @@ private struct BackupPreferencesSection: View {
 
     private var backupFolderExists: Bool {
         FileManager.default.fileExists(atPath: BackupStore.directory.path)
+    }
+
+    private var displayedBackupPath: String {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["CLOUDOMIT_PREVIEW"] != nil {
+            return "/Users/example/Library/Application Support/CloudOmit/Backups"
+        }
+        #endif
+        return BackupStore.directory.path
     }
 
     var body: some View {
@@ -216,13 +267,13 @@ private struct BackupPreferencesSection: View {
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
                     Label(tr("Local Backup Folder", "本地备份文件夹"), systemImage: "folder")
-                    Text(BackupStore.directory.path)
+                    Text(displayedBackupPath)
                         .font(.system(.caption, design: .monospaced))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .textSelection(.enabled)
-                        .help(BackupStore.directory.path)
+                        .help(displayedBackupPath)
                 }
             }
         } header: {

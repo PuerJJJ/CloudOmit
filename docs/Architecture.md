@@ -22,6 +22,7 @@ CloudOmitCore (static library)
   Rules + CacheScanner (read-only discovery)
   Decisions (pure eligibility/precedence)
   CloudSafety + CloudSafetyEngine (validation and mutation)
+  ICloudDiscovery (read-only location and existing-exclusion detection)
   BackupStore (verified local copies)
   FolderWatcher (FSEvents adapter)
   TransferMonitor (observational progress)
@@ -34,9 +35,11 @@ CloudOmitCore (static library)
   coalesced scans, applies `AutomationContext`, confirms manual operations, and
   serializes changes through `busy`/`locked`.
 - `CloudOmitApp.swift`, `ManagerView.swift`, `FolderViews.swift`,
-  `RulesView.swift`, `TransfersView.swift`, and `PreferencesView.swift` render
-  state and collect choices. Login startup uses `SMAppService` and is unrelated
-  to automatic exclusion.
+  `RulesView.swift`, `TransfersView.swift`, `PreferencesView.swift`, and
+  `DiscoveryView.swift` render state and collect choices. `GlassUI.swift`
+  provides the optional translucent material and window configuration;
+  `SafetyConsentView.swift` implements the blocking first-run notice. Login
+  startup uses `SMAppService` and is unrelated to automatic exclusion.
 - [`FinderBridge.swift`](../Sources/App/FinderBridge.swift) accepts the strict
   `cloudomit://review` URL shape and AppKit Services, resolves one local folder
   URL, and forwards it. [`FinderSync.swift`](../Sources/Finder/FinderSync.swift)
@@ -56,6 +59,14 @@ CloudOmitCore (static library)
   from self markers, sibling extensions, ancestor markers, or `CACHEDIR.TAG`.
   The scanner skips protected names/extensions, VCS/secret directories, bundles,
   packages, aliases, symlinks, and cloud placeholders, and prunes nested hits.
+  Directory enumeration uses local `lstat` metadata and does not request
+  iCloud URL attributes for every file; per-candidate cloud state is checked
+  separately through `CloudSafety`.
+- [`ICloudDiscovery.swift`](../Sources/Core/ICloudDiscovery.swift) detects
+  active public iCloud locations (iCloud Drive, plus Documents and Desktop when
+  ubiquitous) and scans for already-excluded known cache directories using the
+  same scanner and public `CloudSafety.isExcluded`. Its result is read-only,
+  bounded by an entry budget, and never persisted or applied automatically.
 - [`Decisions.swift`](../Sources/Core/Decisions.swift) contains pure path
   containment and the `AutomationContext.decision` precedence table. It has no
   I/O.
@@ -212,7 +223,29 @@ does not undo exclusions already applied by iCloud. Quitting calls
 `Workspace.stop()`, cancels deferred work, stops FSEvents, and clears transfer
 state; it also does not reverse exclusions.
 
-**中文：** FSEvents 只负责提示；丢失、根变化和异常事件会升级为全量重扫，只有严格的新建目录事件可参与自动处理。重启会作废旧回调，暂停只停止自动操作，退出或移除监控都不会自动恢复已排除目录。
+### Startup gate, discovery, and rendering isolation
+
+- [`CloudDelegate`](../Sources/App/CloudOmitApp.swift) requires the
+  `safetyNoticeAccepted.v1` preference before calling `Workspace.start()`.
+  Until the checkbox is confirmed, the menu bar shows a shield and pending
+  panel, Finder/Service requests are queued, and no watcher, project scan,
+  discovery scan, or exclusion runs. Quitting from the notice changes nothing.
+- After consent, `Workspace.refreshDiscovery()` reads active locations on the
+  main actor (constant-time public resource checks) and runs
+  `ICloudDiscovery.discover()` on a utility detached task. Results are
+  display-only, in-memory, generation-checked, and cancellable in `stop()`.
+- `ManagerView` no longer observes `TransferMonitor` as a whole. Only the
+  transfer summary and Transfers page use small observed subviews, so frequent
+  progress updates do not rebuild the Rules page. Rule changes are serialized
+  through `pendingFull` while a scan is active; the Rules list stays enabled
+  and scrollable. `RulesView` uses a regular `VStack` of its fixed 97-row
+  catalog rather than a nested lazy layout.
+- `GlassUI.swift` configures the window as transparent for native
+  behind-window material or classic opaque, honors Reduce Transparency, and
+  keeps a translucent fallback fill behind macOS 26 glass cards. `PreviewExport`
+  is compiled in Debug only and never reads real project or account data.
+
+**中文：** FSEvents 只负责提示；丢失、根变化和异常事件会升级为全量重扫，只有严格的新建目录事件可参与自动处理。重启会作废旧回调，暂停只停止自动操作，退出或移除监控都不会自动恢复已排除目录。首次启动先经安全提示确认；自动发现仅使用公开属性与有上限的只读扫描，不落盘、不自动更改。传输进度更新只重绘对应子视图，规则页在后台扫描时仍可滚动和修改。
 
 ## Persistent state and privacy
 

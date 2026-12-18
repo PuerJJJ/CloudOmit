@@ -24,7 +24,7 @@ struct RulesView: View {
             Divider()
             searchAndResetBar
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 12) {
                     if visibleRules.isEmpty && visibleCustomPatterns.isEmpty {
                         emptyState
                     }
@@ -40,10 +40,11 @@ struct RulesView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
             Divider()
             addPatternBar
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Color.clear)
         .frame(minWidth: 420, idealWidth: 660, maxWidth: .infinity, minHeight: 320, idealHeight: 490, maxHeight: .infinity)
     }
 
@@ -239,7 +240,6 @@ struct RulesView: View {
                         .font(.system(size: 13, weight: .medium, design: .monospaced))
                         .lineLimit(1)
                         .truncationMode(.middle)
-                        .textSelection(.enabled)
                     Spacer(minLength: 8)
                     Button(role: .destructive) {
                         deleteCustomPattern(pattern)
@@ -307,7 +307,6 @@ struct RulesView: View {
                     .font(.system(size: 13, weight: .medium, design: .monospaced))
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .textSelection(.enabled)
                 if rule.requiresConfirmation {
                     HStack(spacing: 4) {
                         Image(systemName: "exclamationmark.triangle.fill")
@@ -510,11 +509,6 @@ struct RulesView: View {
 
 private extension View {
     func rulesCardSurface() -> some View {
-        background(Color(nsColor: .controlBackgroundColor))
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(Color(nsColor: .separatorColor).opacity(0.55), lineWidth: 0.5)
-            }
+        panelSurface(cornerRadius: 10)
     }
 }

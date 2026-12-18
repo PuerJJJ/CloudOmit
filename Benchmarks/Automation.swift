@@ -47,7 +47,7 @@ import Darwin
         let payload = Data("export default 42;\n".utf8)
         let manifest = Data("{}\n".utf8)
         var targetID: String?
-        let workspace = Workspace(libraryURL: libraryURL)
+        let workspace = Workspace(libraryURL: libraryURL, discoveryEnabled: false)
         defer {
             workspace.stop()
             if (try? CloudSafety.identity(root)) == identifier {
@@ -92,7 +92,7 @@ import Darwin
         workspace.stop()
         guard CloudSafety.isExcluded(cache) == false, try CloudSafety.identity(cache) == identity,
               try Data(contentsOf: file) == payload, CloudSafety.isExcluded(root) == false else { throw Failure.restore }
-        let reloaded = Workspace(libraryURL: libraryURL)
+        let reloaded = Workspace(libraryURL: libraryURL, discoveryEnabled: false)
         reloaded.start()
         defer { reloaded.stop() }
         guard try await waitFor({ !reloaded.busy }), reloaded.selected?.exempts(row.key) == true,

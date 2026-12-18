@@ -1,7 +1,7 @@
-import SwiftUI
 import AppKit
 import CloudOmitCore
 import FinderSync
+import SwiftUI
 
 @main struct CloudOmitApp: App {
     @NSApplicationDelegateAdaptor(CloudDelegate.self) private var delegate
@@ -17,14 +17,22 @@ import FinderSync
 }
 
 @MainActor final class CloudDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    private static let safetyNoticeKey = "safetyNoticeAccepted.v1"
+    private static let menuBarMigrationKey = "menuMetricCombinedDefault.v1"
+
     let workspace = Workspace()
     private var window: NSWindow?
+    private var consentWindow: NSWindow?
     private var queued: [(URL, Bool)] = []
     private var launched = false
     private lazy var bridge = FinderBridge { [weak self] url, excluding in
         guard let self else { return }
         if self.launched { self.workspace.review(url: url, excluding: excluding) }
         else if self.queued.isEmpty { self.queued.append((url, excluding)) }
+    }
+
+    private var hasAcceptedSafetyNotice: Bool {
+        UserDefaults.standard.bool(forKey: Self.safetyNoticeKey)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -34,8 +42,34 @@ import FinderSync
             return
         }
         #endif
-        workspace.showWindow = { [weak self] in self?.open() }
+        migrateMenuBarPreferenceIfNeeded()
+        workspace.showWindow = { [weak self] in self?.presentMainInterface() }
         bridge.register()
+        if hasAcceptedSafetyNotice {
+            startWorkspace()
+        } else {
+            workspace.requireSafetyConsent()
+            presentConsentWindow()
+        }
+    }
+
+    private func migrateMenuBarPreferenceIfNeeded() {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: Self.menuBarMigrationKey) else { return }
+        if let current = defaults.string(forKey: "menuMetric"), current != "icon" {
+            defaults.set(true, forKey: Self.menuBarMigrationKey)
+            return
+        }
+        defaults.set("combined", forKey: "menuMetric")
+        defaults.set(true, forKey: Self.menuBarMigrationKey)
+    }
+
+    private func startWorkspace() {
+        guard !launched else {
+            open()
+            return
+        }
+        workspace.grantSafetyConsent()
         workspace.start()
         launched = true
         if !queued.isEmpty {
@@ -46,12 +80,59 @@ import FinderSync
         }
     }
 
+    private func presentMainInterface() {
+        if workspace.safetyConsentPending {
+            presentConsentWindow()
+        } else {
+            open()
+        }
+    }
+
+    private func presentConsentWindow() {
+        if consentWindow == nil {
+            let view = SafetyConsentView(
+                onAccept: { [weak self] in self?.acceptSafetyNotice() },
+                onQuit: { NSApp.terminate(nil) }
+            )
+            let controller = NSHostingController(rootView: view)
+            let panel = NSWindow(contentViewController: controller)
+            panel.title = "CloudOmit Safety Notice"
+            panel.styleMask = [.titled, .fullSizeContentView]
+            panel.titleVisibility = .hidden
+            panel.titlebarAppearsTransparent = true
+            panel.titlebarSeparatorStyle = .none
+            panel.isOpaque = false
+            panel.backgroundColor = .clear
+            panel.isMovableByWindowBackground = true
+            panel.isReleasedWhenClosed = false
+            panel.setContentSize(NSSize(width: 680, height: 620))
+            panel.delegate = self
+            panel.standardWindowButton(.closeButton)?.isHidden = true
+            panel.standardWindowButton(.miniaturizeButton)?.isHidden = true
+            panel.standardWindowButton(.zoomButton)?.isHidden = true
+            consentWindow = panel
+        }
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+        if let consentWindow {
+            centerOnPreferredScreen(consentWindow)
+            consentWindow.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    private func acceptSafetyNotice() {
+        UserDefaults.standard.set(true, forKey: Self.safetyNoticeKey)
+        consentWindow?.orderOut(nil)
+        consentWindow = nil
+        startWorkspace()
+    }
+
     func application(_ application: NSApplication, open urls: [URL]) {
         if urls.count == 1, let first = urls.first { bridge.handle(first) }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        open()
+        presentMainInterface()
         return true
     }
 
@@ -62,18 +143,30 @@ import FinderSync
 
     func applicationWillTerminate(_ notification: Notification) { workspace.stop() }
 
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        sender !== consentWindow
+    }
+
     func open() {
+        guard !workspace.safetyConsentPending else {
+            presentConsentWindow()
+            return
+        }
         if window == nil {
             let controller = NSHostingController(rootView: ManagerView(workspace: workspace, monitor: workspace.monitor))
             let panel = NSWindow(contentViewController: controller)
             panel.title = "CloudOmit"
-            panel.styleMask = [.titled, .closable, .resizable, .miniaturizable]
-            panel.toolbarStyle = .unified
+            panel.styleMask = [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView]
+            panel.titleVisibility = .hidden
+            panel.titlebarAppearsTransparent = true
+            panel.titlebarSeparatorStyle = .none
+            panel.isOpaque = false
+            panel.backgroundColor = .clear
             panel.isReleasedWhenClosed = false
-            panel.setContentSize(NSSize(width: 998, height: 674))
-            panel.contentMinSize = NSSize(width: 860, height: 556)
-            panel.center()
+            panel.setContentSize(NSSize(width: 1010, height: 660))
+            panel.contentMinSize = NSSize(width: 860, height: 560)
             panel.setFrameAutosaveName("CloudOmitManager")
+            centerOnPreferredScreen(panel)
             panel.delegate = self
             window = panel
         }
@@ -82,38 +175,166 @@ import FinderSync
         window?.makeKeyAndOrderFront(nil)
     }
 
-    func windowWillClose(_ notification: Notification) { NSApp.setActivationPolicy(.accessory) }
-}
+    private func centerOnPreferredScreen(_ panel: NSWindow) {
+        let screens = NSScreen.screens
+        guard let screen = screens.first(where: { $0.frame.origin == .zero }) ?? screens.first else {
+            panel.center()
+            return
+        }
+        let visible = screen.visibleFrame
+        let size = panel.frame.size
+        panel.setFrameOrigin(NSPoint(
+            x: visible.midX - size.width / 2,
+            y: visible.midY - size.height / 2
+        ))
+    }
 
-extension View {
-    @ViewBuilder func quietGlass(_ radius: CGFloat = 18) -> some View {
-        if #available(macOS 26, *) {
-            self.glassEffect(.regular, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
-        } else {
-            self.background(.regularMaterial, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+    func windowWillClose(_ notification: Notification) {
+        if notification.object as? NSWindow === window {
+            NSApp.setActivationPolicy(.accessory)
         }
     }
 }
 
-func theme(_ option: String) -> ColorScheme? { option == "dark" ? .dark : (option == "light" ? .light : nil) }
+func theme(_ option: String) -> ColorScheme? {
+    option == "dark" ? .dark : (option == "light" ? .light : nil)
+}
+
+private enum MenuBarSymbol {
+    case pendingConsent, issue, paused, uploading, downloading, bothDirections, uploadedComplete, completed, waiting, idle
+
+    var symbol: String {
+        switch self {
+        case .pendingConsent: return "exclamationmark.shield.fill"
+        case .issue: return "exclamationmark.icloud"
+        case .paused: return "pause.circle"
+        case .uploading: return "icloud.and.arrow.up"
+        case .downloading: return "icloud.and.arrow.down"
+        case .bothDirections: return "arrow.up.arrow.down.circle.fill"
+        case .uploadedComplete: return "checkmark.icloud.fill"
+        case .completed: return "checkmark.circle.fill"
+        case .waiting: return "clock"
+        case .idle: return "icloud"
+        }
+    }
+}
+
+@MainActor private enum MenuBarPresentation {
+    static func symbol(workspace: Workspace, monitor: TransferMonitor) -> MenuBarSymbol {
+        if workspace.safetyConsentPending { return .pendingConsent }
+        if workspace.problem != nil || monitor.readings.contains(where: { $0.stalled || $0.status == "error" }) { return .issue }
+        if workspace.library.paused { return .paused }
+        let global = monitor.readings.filter { $0.url == nil }
+        let active = global.filter { $0.status == "active" && !$0.stalled }
+        let activeUpload = active.contains { $0.uploading }
+        let activeDownload = active.contains { !$0.uploading }
+        if activeUpload && activeDownload { return .bothDirections }
+        if activeUpload { return .uploading }
+        if activeDownload { return .downloading }
+        if global.contains(where: { $0.status == "completed" && $0.uploading }) { return .uploadedComplete }
+        if global.contains(where: { $0.status == "completed" }) { return .completed }
+        if global.contains(where: { $0.status == "waiting" }) { return .waiting }
+        return .idle
+    }
+
+    static func speedLabel(_ speed: Double) -> String {
+        let bounded = min(speed, Double(Int64.max / 2))
+        return sizeLabel(Int64(bounded.rounded())) + "/s"
+    }
+
+    static func speedParts(_ summary: TransferMenuSummary) -> [String] {
+        var parts: [String] = []
+        if let download = summary.downloadBytesPerSecond {
+            parts.append("↓" + speedLabel(download))
+        }
+        if let upload = summary.uploadBytesPerSecond {
+            parts.append("↑" + speedLabel(upload))
+        }
+        if parts.isEmpty {
+            if summary.isUploading && summary.isDownloading {
+                parts.append("↑↓ —")
+            } else if summary.isUploading {
+                parts.append("↑ —")
+            } else if summary.isDownloading {
+                parts.append("↓ —")
+            }
+        }
+        return parts
+    }
+
+    static func combinedText(_ summary: TransferMenuSummary) -> String {
+        var parts = speedParts(summary)
+        if let progress = summary.progressFraction {
+            parts.append("\(Int((progress * 100).rounded()))%")
+        }
+        if let count = summary.itemCount {
+            parts.append(count.formatted())
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    static func text(metric: String, summary: TransferMenuSummary?) -> String? {
+        guard let summary else { return nil }
+        switch metric {
+        case "combined":
+            return combinedText(summary)
+        case "percent":
+            guard let progress = summary.progressFraction else { return nil }
+            return "\(Int((progress * 100).rounded()))%"
+        case "speed":
+            let parts = speedParts(summary).filter { $0 != "↑ —" && $0 != "↓ —" && $0 != "↑↓ —" }
+            return parts.isEmpty ? nil : parts.joined(separator: " ")
+        case "items":
+            return summary.itemCount?.formatted()
+        default:
+            return nil
+        }
+    }
+}
 
 struct StatusLabel: View {
     @ObservedObject var workspace: Workspace
     @ObservedObject var monitor: TransferMonitor
-    @AppStorage("menuMetric") private var metric = "icon"
+    var previewMetric: String? = nil
+    @AppStorage("menuMetric") private var metric = "combined"
 
     var body: some View {
-        let global = monitor.readings.first { $0.url == nil }
-        let issue = workspace.problem != nil || monitor.readings.contains { $0.stalled || $0.status == "error" }
-        let symbol = issue ? "exclamationmark.icloud" : workspace.library.paused ? "pause.circle" : global.map { $0.uploading ? "icloud.and.arrow.up" : "icloud.and.arrow.down" } ?? "icloud"
-        Image(systemName: symbol).accessibilityLabel("CloudOmit")
-        if let global {
-            if metric == "percent", global.total > 0, global.completed >= 0, global.completed <= global.total {
-                Text((Double(global.completed) / Double(global.total)).formatted(.percent.precision(.fractionLength(0))))
-            } else if metric == "speed", let speed = global.bytesPerSecond, speed.isFinite, speed > 0, speed < Double(Int64.max) {
-                Text(sizeLabel(Int64(speed)) + "/s")
-            } else if metric == "items", let count = global.itemCount { Text(count.formatted()) }
+        let presentation = MenuBarPresentation.symbol(workspace: workspace, monitor: monitor)
+        let summary = TransferMenuSummary(readings: monitor.readings)
+        let metricText = workspace.safetyConsentPending ? nil : MenuBarPresentation.text(metric: previewMetric ?? metric, summary: summary)
+        HStack(spacing: 4) {
+            Image(systemName: presentation.symbol)
+                .font(.system(size: 12.5, weight: .medium))
+            if let metricText {
+                Text(metricText)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .monospacedDigit()
+                    .lineLimit(1)
+            }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityText(presentation: presentation, metricText: metricText))
+        .help(tr(
+            "CloudOmit · ↑ upload, ↓ download · percentage · batch items (not remaining). A quiet menu bar does not prove sync is complete.",
+            "CloudOmit · ↑ 上传，↓ 下载 · 百分比 · 批次总项数（不是剩余数量）。菜单栏没有变化不代表同步已经完成。"
+        ))
+    }
+
+    private func accessibilityText(presentation: MenuBarSymbol, metricText: String?) -> String {
+        let state: String
+        switch presentation {
+        case .pendingConsent: state = tr("Safety notice needs confirmation", "需要确认安全提示")
+        case .issue: state = tr("Transfer needs attention", "传输需要关注")
+        case .paused: state = tr("Rules paused", "自动排除已暂停")
+        case .uploading: state = tr("Uploading", "正在上传")
+        case .downloading: state = tr("Downloading", "正在下载")
+        case .bothDirections: state = tr("Uploading and downloading", "正在上传和下载")
+        case .uploadedComplete: state = tr("Upload finished", "上传完成")
+        case .completed: state = tr("Transfer finished", "传输结束")
+        case .waiting: state = tr("Waiting for iCloud", "等待 iCloud")
+        case .idle: state = tr("No transfer activity reported", "暂无传输活动")
+        }
+        return metricText.map { "CloudOmit, \(state), \($0)" } ?? "CloudOmit, \(state)"
     }
 }
 
@@ -131,9 +352,55 @@ struct MenuPanel: View {
     }
 
     var body: some View {
+        Group {
+            if workspace.safetyConsentPending {
+                consentContent
+            } else {
+                standardContent
+            }
+        }
+        .padding(17)
+        .frame(width: 350)
+        .preferredColorScheme(theme(appearance))
+        .id(language)
+    }
+
+    private var consentContent: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                Image(systemName: "exclamationmark.shield.fill")
+                    .font(.system(size: 22, weight: .medium))
+                    .foregroundStyle(.orange)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("CloudOmit").font(.headline)
+                    Text(tr("Read before using", "使用前请先阅读安全提示"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button { NSApp.terminate(nil) } label: { Image(systemName: "power") }
+                    .buttonStyle(.borderless)
+                    .help(tr("Quit CloudOmit", "退出 CloudOmit"))
+            }
+            Text(tr(
+                "CloudOmit can exclude folders from iCloud sync. iCloud may remove cloud and other-device copies, and restore cannot bring back history. It is not a good fit if you are unsure which folders can be rebuilt.",
+                "CloudOmit 可以把目录排除在 iCloud 同步之外。iCloud 可能移除云端和其他设备上的副本，恢复也无法找回历史版本。如果你不确定哪些目录可以重建，请不要使用。"
+            ))
+            .font(.callout)
+            .fixedSize(horizontal: false, vertical: true)
+            Button(tr("Read the safety notice…", "查看安全提示…")) { workspace.showWindow?() }
+                .buttonStyle(.borderedProminent)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text(tr("Nothing is monitored or changed until you accept the notice.", "确认提示前，不会开始监控或改动任何目录。"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var standardContent: some View {
         let totals = workspace.totals
         let current = monitor.readings.filter { $0.url != nil && $0.status != "completed" }
-        VStack(alignment: .leading, spacing: 14) {
+        return VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 30, height: 30)
                 Text("CloudOmit").font(.headline)
@@ -167,6 +434,5 @@ struct MenuPanel: View {
                 Button(tr("Manage", "管理中心")) { show(.overview) }.buttonStyle(.borderedProminent)
             }
         }
-        .padding(17).frame(width: 350).preferredColorScheme(theme(appearance)).id(language)
     }
 }

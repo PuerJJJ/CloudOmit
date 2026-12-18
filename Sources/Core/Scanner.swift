@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 public struct CacheHit: Sendable, Equatable {
@@ -147,18 +148,6 @@ private struct ActiveRule {
 }
 
 private enum CacheScanSupport {
-    static let resourceKeySet: Set<URLResourceKey> = [
-        .isDirectoryKey,
-        .isRegularFileKey,
-        .isSymbolicLinkKey,
-        .isAliasFileKey,
-        .isPackageKey,
-        .fileSizeKey,
-        .ubiquitousItemDownloadingStatusKey
-    ]
-
-    static let resourceKeys: [URLResourceKey] = Array(resourceKeySet)
-
     static let protectedDirectoryNames: Set<String> = [
         ".git",
         ".svn",
@@ -317,27 +306,36 @@ private enum CacheScanSupport {
     }
 
     static func metadata(for url: URL) -> EntryMetadata? {
-        do {
-            let values = try url.resourceValues(forKeys: resourceKeySet)
-            let name = url.lastPathComponent
-            let placeholderStatus = values.ubiquitousItemDownloadingStatus
-            let lowercasedName = name.lowercased()
-            let isPlaceholder = lowercasedName.hasSuffix(".icloud")
-                || lowercasedName == ".placeholder"
-                || lowercasedName.hasSuffix(".placeholder")
-                || placeholderStatus == URLUbiquitousItemDownloadingStatus.notDownloaded
-            return EntryMetadata(
-                isDirectory: values.isDirectory == true,
-                isRegularFile: values.isRegularFile == true,
-                isSymbolicLink: values.isSymbolicLink == true,
-                isAliasFile: values.isAliasFile == true,
-                isPackage: values.isPackage == true,
-                isPlaceholder: isPlaceholder,
-                fileSize: values.fileSize ?? 0
-            )
-        } catch {
+        var info = stat()
+        guard lstat(url.path, &info) == 0 else {
             return nil
         }
+        let fileType = info.st_mode & S_IFMT
+        let isDirectory = fileType == S_IFDIR
+        let isRegularFile = fileType == S_IFREG
+        let isSymbolicLink = fileType == S_IFLNK
+        let lowercasedName = url.lastPathComponent.lowercased()
+        let isDataless = (info.st_flags & UInt32(SF_DATALESS)) != 0
+        let isPlaceholder = isDataless
+            || lowercasedName.hasSuffix(".icloud")
+            || lowercasedName == ".placeholder"
+            || lowercasedName.hasSuffix(".placeholder")
+        return EntryMetadata(
+            isDirectory: isDirectory,
+            isRegularFile: isRegularFile,
+            isSymbolicLink: isSymbolicLink,
+            isAliasFile: false,
+            isPackage: false,
+            isPlaceholder: isPlaceholder,
+            fileSize: isRegularFile ? Int(max(0, info.st_size)) : 0
+        )
+    }
+
+    static func isAliasOrPackage(_ url: URL) -> Bool {
+        guard let values = try? URL(fileURLWithPath: url.path).resourceValues(forKeys: [.isAliasFileKey, .isPackageKey]) else {
+            return true
+        }
+        return values.isAliasFile == true || values.isPackage == true
     }
 
     static func relativeComponents(of url: URL, in root: URL) -> [String]? {
@@ -404,7 +402,8 @@ private enum CacheScanSupport {
             if entryMetadata.isSymbolicLink
                 || entryMetadata.isAliasFile
                 || entryMetadata.isPlaceholder
-                || entryMetadata.isPackage {
+                || entryMetadata.isPackage
+                || CacheScanSupport.isAliasOrPackage(current) {
                 return true
             }
             if !entryMetadata.isDirectory {
@@ -425,7 +424,7 @@ private enum CacheScanSupport {
     static func hasRegularFile(named expectedName: String, in directory: URL) -> Bool {
         guard let entries = try? FileManager.default.contentsOfDirectory(
             at: directory,
-            includingPropertiesForKeys: resourceKeys,
+            includingPropertiesForKeys: nil,
             options: []
         ) else {
             return false
@@ -451,7 +450,7 @@ private enum CacheScanSupport {
         if component.contains("*") || component.contains("?") {
             guard let entries = try? FileManager.default.contentsOfDirectory(
                 at: directory,
-                includingPropertiesForKeys: resourceKeys,
+                includingPropertiesForKeys: nil,
                 options: []
             ) else {
                 return false
@@ -491,7 +490,7 @@ private enum CacheScanSupport {
     static func hasSiblingRegularFile(withExtension extensionName: String, in directory: URL) -> Bool {
         guard let entries = try? FileManager.default.contentsOfDirectory(
             at: directory,
-            includingPropertiesForKeys: resourceKeys,
+            includingPropertiesForKeys: nil,
             options: []
         ) else {
             return false
@@ -565,7 +564,7 @@ private final class ScanState {
         directoryRules.isEmpty
     }
 
-    func matchCandidate(at url: URL, providedMetadata: EntryMetadata? = nil) throws -> CacheHit? {
+    private func matchedRule(at url: URL, providedMetadata: EntryMetadata? = nil) -> (rule: CacheRule, metadata: EntryMetadata)? {
         guard let relativeComponents = CacheScanSupport.relativeComponents(of: url, in: rootURL),
               !relativeComponents.isEmpty,
               let entryMetadata = providedMetadata ?? CacheScanSupport.metadata(for: url) else {
@@ -597,15 +596,29 @@ private final class ScanState {
                     continue
                 }
             }
-            let totals = try CacheScanner.measureDirectory(url, root: rootURL, metadata: entryMetadata)
-            return CacheHit(
-                url: url.standardizedFileURL,
-                rule: activeRule.rule,
-                fileCount: totals.files,
-                bytes: totals.bytes
-            )
+            guard !CacheScanSupport.isAliasOrPackage(url) else {
+                return nil
+            }
+            return (rule: activeRule.rule, metadata: entryMetadata)
         }
         return nil
+    }
+
+    func makeHit(for matched: (rule: CacheRule, metadata: EntryMetadata), at url: URL) throws -> CacheHit? {
+        let totals = try CacheScanner.measureDirectory(url, root: rootURL, metadata: matched.metadata)
+        return CacheHit(
+            url: url.standardizedFileURL,
+            rule: matched.rule,
+            fileCount: totals.files,
+            bytes: totals.bytes
+        )
+    }
+
+    func matchCandidate(at url: URL, providedMetadata: EntryMetadata? = nil) throws -> CacheHit? {
+        guard let matched = matchedRule(at: url, providedMetadata: providedMetadata) else {
+            return nil
+        }
+        return try makeHit(for: matched, at: url)
     }
 
     private func evidenceSatisfied(
@@ -692,7 +705,7 @@ public enum CacheScanner {
               !rootMetadata.isSymbolicLink,
               !rootMetadata.isAliasFile,
               !rootMetadata.isPlaceholder,
-              !rootMetadata.isPackage,
+              !CacheScanSupport.isAliasOrPackage(rootURL),
               !CacheScanSupport.isProtectedComponent(rootName),
               !CacheScanSupport.isBundleName(rootName) else {
             return []
@@ -754,6 +767,35 @@ public enum CacheScanner {
         return try measureTree(at: targetURL, metadata: targetMetadata)
     }
 
+    static func scanExistingExclusions(
+        root: URL,
+        enabled: Set<String>,
+        custom: [String] = [],
+        maximumEntries: Int = 250_000,
+        isExcluded: (URL) -> Bool?
+    ) throws -> (hits: [CacheHit], wasTruncated: Bool, visitedEntries: Int) {
+        try Task.checkCancellation()
+        let rootURL = root.standardizedFileURL
+        guard rootURL.isFileURL,
+              let rootMetadata = CacheScanSupport.metadata(for: rootURL),
+              rootMetadata.isDirectory,
+              !rootMetadata.isSymbolicLink,
+              !rootMetadata.isAliasFile,
+              !rootMetadata.isPlaceholder,
+              !rootMetadata.isPackage,
+              !CacheScanSupport.isProtectedComponent(rootURL.lastPathComponent),
+              !CacheScanSupport.isBundleName(rootURL.lastPathComponent) else {
+            throw CocoaError(.fileReadNoSuchFile)
+        }
+        let state = ScanState(rootURL: rootURL, enabled: enabled, custom: custom)
+        guard !state.isEmpty else {
+            return ([], false, 0)
+        }
+        var budget = ExclusionScanBudget(limit: max(0, maximumEntries))
+        let result = try state.scanExistingExclusions(from: rootURL, budget: &budget, isExcluded: isExcluded)
+        return (result.hits, result.wasTruncated, budget.visited)
+    }
+
     fileprivate static func measureDirectory(
         _ directoryURL: URL,
         root: URL,
@@ -791,8 +833,8 @@ public enum CacheScanner {
         }
         guard let enumerator = FileManager.default.enumerator(
             at: targetURL,
-            includingPropertiesForKeys: CacheScanSupport.resourceKeys,
-            options: [.skipsPackageDescendants],
+            includingPropertiesForKeys: nil,
+            options: [],
             errorHandler: { _, _ in true }
         ) else {
             return (0, 0)
@@ -825,6 +867,17 @@ public enum CacheScanner {
     }
 }
 
+private struct ExclusionScanBudget {
+    let limit: Int
+    private(set) var visited = 0
+
+    mutating func consume() -> Bool {
+        guard visited < limit else { return false }
+        visited += 1
+        return true
+    }
+}
+
 private extension ScanState {
     func scanSubtree(from baseURL: URL, includeBase: Bool) throws -> [CacheHit] {
         try Task.checkCancellation()
@@ -844,8 +897,8 @@ private extension ScanState {
               !CacheScanSupport.isBundleName(baseName),
               let enumerator = fileManager.enumerator(
                   at: baseURL,
-                  includingPropertiesForKeys: CacheScanSupport.resourceKeys,
-                  options: [.skipsPackageDescendants],
+                  includingPropertiesForKeys: nil,
+                  options: [],
                   errorHandler: { _, _ in true }
               ) else {
             return []
@@ -877,6 +930,66 @@ private extension ScanState {
             }
         }
         return finalizeHits(hits)
+    }
+
+    func scanExistingExclusions(
+        from baseURL: URL,
+        budget: inout ExclusionScanBudget,
+        isExcluded: (URL) -> Bool?
+    ) throws -> (hits: [CacheHit], wasTruncated: Bool) {
+        try Task.checkCancellation()
+        guard let baseMetadata = CacheScanSupport.metadata(for: baseURL),
+              baseMetadata.isDirectory,
+              !baseMetadata.isSymbolicLink,
+              !baseMetadata.isAliasFile,
+              !baseMetadata.isPlaceholder,
+              !baseMetadata.isPackage else {
+            return ([], false)
+        }
+        let baseName = baseURL.lastPathComponent
+        guard !CacheScanSupport.isProtectedComponent(baseName),
+              !CacheScanSupport.isBundleName(baseName),
+              let enumerator = fileManager.enumerator(
+                  at: baseURL,
+                  includingPropertiesForKeys: nil,
+                  options: [],
+                  errorHandler: { _, _ in true }
+              ) else {
+            return ([], false)
+        }
+
+        var hits: [CacheHit] = []
+        var wasTruncated = false
+        for case let item as URL in enumerator {
+            try Task.checkCancellation()
+            guard budget.consume() else {
+                wasTruncated = true
+                break
+            }
+            guard let itemMetadata = CacheScanSupport.metadata(for: item) else {
+                continue
+            }
+            let name = item.lastPathComponent
+            let unsafeItem = itemMetadata.isSymbolicLink
+                || itemMetadata.isAliasFile
+                || itemMetadata.isPlaceholder
+                || itemMetadata.isPackage
+                || CacheScanSupport.isProtectedComponent(name)
+                || CacheScanSupport.isBundleName(name)
+            if unsafeItem {
+                enumerator.skipDescendants()
+                continue
+            }
+            guard itemMetadata.isDirectory,
+                  let matched = matchedRule(at: item, providedMetadata: itemMetadata) else {
+                continue
+            }
+            enumerator.skipDescendants()
+            if isExcluded(item) == true, let hit = try makeHit(for: matched, at: item) {
+                hits.append(hit)
+            }
+        }
+        return (finalizeHits(hits), wasTruncated)
     }
 
     private func finalizeHits(_ hits: [CacheHit]) -> [CacheHit] {

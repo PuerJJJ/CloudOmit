@@ -35,6 +35,70 @@ public struct TransferReading: Identifiable, Equatable, Sendable {
     }
 }
 
+public struct TransferMenuSummary: Equatable, Sendable {
+    public let uploadBytesPerSecond: Double?
+    public let downloadBytesPerSecond: Double?
+    public let completedBytes: Int64
+    public let totalBytes: Int64
+    public let itemCount: Int?
+    public let progressFraction: Double?
+    public let isUploading: Bool
+    public let isDownloading: Bool
+
+    public init?(readings: [TransferReading]) {
+        var seen = Set<String>()
+        let global = readings.filter { reading in
+            guard reading.url == nil else { return false }
+            return seen.insert(reading.id).inserted
+        }
+        guard !global.isEmpty else { return nil }
+        let active = global.filter { reading in
+            reading.status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "active" && !reading.stalled
+        }
+        let selected = active.isEmpty ? global : active
+
+        func directionSpeed(uploading: Bool) -> Double? {
+            let speeds = selected.compactMap { reading -> Double? in
+                guard reading.uploading == uploading,
+                      reading.status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "active",
+                      !reading.stalled,
+                      let speed = reading.bytesPerSecond,
+                      speed.isFinite, speed > 0, speed < Double(Int64.max) else { return nil }
+                return speed
+            }
+            guard !speeds.isEmpty else { return nil }
+            return speeds.reduce(0) { partial, speed in
+                min(Double(Int64.max) - partial, partial + speed)
+            }
+        }
+
+        let uploadSpeed = directionSpeed(uploading: true)
+        let downloadSpeed = directionSpeed(uploading: false)
+        let completed = selected.reduce(Int64(0)) { partial, reading in
+            partial + min(Int64.max - partial, max(0, reading.completed))
+        }
+        let total = selected.reduce(Int64(0)) { partial, reading in
+            partial + min(Int64.max - partial, max(0, reading.total))
+        }
+        let counts = selected.compactMap(\.itemCount)
+        self.uploadBytesPerSecond = uploadSpeed
+        self.downloadBytesPerSecond = downloadSpeed
+        self.completedBytes = completed
+        self.totalBytes = total
+        self.itemCount = counts.isEmpty ? nil : counts.reduce(0) { partial, count in
+            partial + min(Int.max - partial, max(0, count))
+        }
+        if total > 0 {
+            self.progressFraction = min(max(Double(completed) / Double(total), 0), 1)
+        } else {
+            self.progressFraction = nil
+        }
+        let first = selected.first
+        self.isUploading = uploadSpeed != nil || (downloadSpeed == nil && first?.uploading == true)
+        self.isDownloading = downloadSpeed != nil || (uploadSpeed == nil && first?.uploading == false)
+    }
+}
+
 internal enum TransferDirection: String, Sendable, Equatable {
     case upload
     case download
@@ -1084,6 +1148,10 @@ public final class TransferMonitor: ObservableObject {
 
     public init(readings: [TransferReading] = []) {
         self.readings = readings
+    }
+
+    public var readingChanges: AnyPublisher<[TransferReading], Never> {
+        $readings.eraseToAnyPublisher()
     }
 
     deinit {

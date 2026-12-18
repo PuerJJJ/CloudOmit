@@ -1,6 +1,6 @@
 # Cache rules · 缓存规则
 
-Version 0.1.0 · 97 built-in rules · 11 enabled for discovery by default. These are **not** 97 automatic exclusions. Automation itself is off by default.
+Version 0.1.1 · 97 built-in rules · 11 enabled for discovery by default. These are **not** 97 automatic exclusions. Automation itself is off by default.
 
 首版内置 97 条规则，默认只启用 11 条进行识别。所有项目的自动排除开关初始均为关闭。
 

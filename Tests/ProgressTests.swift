@@ -539,4 +539,85 @@ final class ProgressTests: XCTestCase {
             defaultMonitor.stop()
         }
     }
+
+    func testMenuSummaryCombinesDirectionSpeedsAndProgress() throws {
+        let readings = [
+            TransferReading(
+                id: "global:upload",
+                url: nil,
+                uploading: true,
+                completed: 50,
+                total: 100,
+                itemCount: 12,
+                bytesPerSecond: 2_000,
+                status: "active"
+            ),
+            TransferReading(
+                id: "global:download",
+                url: nil,
+                uploading: false,
+                completed: 25,
+                total: 100,
+                itemCount: 3,
+                bytesPerSecond: 500,
+                status: "active"
+            ),
+            TransferReading(
+                id: "file:upload:/tmp/example.bin",
+                url: URL(fileURLWithPath: "/tmp/example.bin"),
+                uploading: true,
+                completed: 99,
+                total: 100,
+                itemCount: 99,
+                bytesPerSecond: 99_000,
+                status: "active"
+            )
+        ]
+        let summary = try XCTUnwrap(TransferMenuSummary(readings: readings))
+        XCTAssertEqual(summary.uploadBytesPerSecond, 2_000)
+        XCTAssertEqual(summary.downloadBytesPerSecond, 500)
+        XCTAssertEqual(summary.completedBytes, 75)
+        XCTAssertEqual(summary.totalBytes, 200)
+        XCTAssertEqual(summary.itemCount, 15)
+        XCTAssertEqual(try XCTUnwrap(summary.progressFraction), 0.375, accuracy: 0.0001)
+        XCTAssertTrue(summary.isUploading)
+        XCTAssertTrue(summary.isDownloading)
+    }
+
+    func testMenuSummaryUsesActiveReadingsAndFallsBackWhenIdle() throws {
+        let completed = TransferReading(
+            id: "global:upload",
+            url: nil,
+            uploading: true,
+            completed: 100,
+            total: 100,
+            itemCount: 8,
+            bytesPerSecond: 9_999,
+            status: "completed"
+        )
+        let activeDownload = TransferReading(
+            id: "global:download",
+            url: nil,
+            uploading: false,
+            completed: 40,
+            total: 80,
+            itemCount: 4,
+            bytesPerSecond: 750,
+            status: "active"
+        )
+        let active = try XCTUnwrap(TransferMenuSummary(readings: [completed, activeDownload]))
+        XCTAssertNil(active.uploadBytesPerSecond)
+        XCTAssertEqual(active.downloadBytesPerSecond, 750)
+        XCTAssertEqual(active.itemCount, 4)
+        XCTAssertEqual(try XCTUnwrap(active.progressFraction), 0.5, accuracy: 0.0001)
+        XCTAssertFalse(active.isUploading)
+        XCTAssertTrue(active.isDownloading)
+
+        let finished = try XCTUnwrap(TransferMenuSummary(readings: [completed]))
+        XCTAssertNil(finished.uploadBytesPerSecond)
+        XCTAssertEqual(finished.progressFraction, 1)
+        XCTAssertEqual(finished.itemCount, 8)
+        XCTAssertTrue(finished.isUploading)
+        XCTAssertNil(TransferMenuSummary(readings: []))
+    }
 }

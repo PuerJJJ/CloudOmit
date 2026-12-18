@@ -9,8 +9,16 @@ struct AddProjectPrompt: View {
         } description: {
             Text(tr("Select a project folder inside iCloud Drive. It will be scanned without changing any files.", "选择 iCloud 云盘中的项目文件夹，仅扫描，不会改动文件。"))
         } actions: {
-            Button(tr("Add project…", "添加项目…")) { workspace.addProject() }
-                .buttonStyle(.borderedProminent).disabled(workspace.locked || workspace.busy)
+            VStack(spacing: 12) {
+                Button(tr("Add project…", "添加项目…")) { workspace.addProject() }
+                    .buttonStyle(.borderedProminent).disabled(workspace.locked || workspace.busy)
+                if !workspace.iCloudLocations.isEmpty {
+                    Text(tr("Detected on this Mac:", "已自动识别的位置："))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    DetectedLocationButtons(workspace: workspace)
+                }
+            }
         }
     }
 }
@@ -57,7 +65,12 @@ struct ProjectList: View {
                 } footer: {
                     Text(tr("Removing a project stops monitoring. It does not reverse previous exclusions.", "移除项目只停止监控，不会自动恢复已排除目录。"))
                 }
-            }.listStyle(.inset)
+            }
+            .listStyle(.inset)
+            .scrollContentBackground(.hidden)
+            .panelSurface(cornerRadius: 18)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 10)
         }
     }
 }
@@ -99,27 +112,27 @@ struct FolderList: View {
                     }.frame(maxWidth: 260)
                 }.padding()
                 Divider()
-                Table(visible, selection: $selection) {
-                    TableColumn(tr("Folder", "目录")) { row in
-                        HStack {
-                            Image(systemName: row.excluded ? "internaldrive" : "folder").foregroundStyle(.tint)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(row.url.lastPathComponent).lineLimit(1)
-                                Text(row.url.deletingLastPathComponent().path).font(.caption).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
-                            }.padding(.vertical, 3).help(row.url.path)
-                        }
-                    }.width(min: 212, ideal: 320)
-                    TableColumn(tr("Files", "文件")) { row in Text(row.files.formatted()).monospacedDigit() }.width(68)
-                    TableColumn(tr("Size", "大小")) { row in Text(sizeLabel(row.bytes)).monospacedDigit() }.width(94)
-                    TableColumn(tr("Action", "操作")) { row in
-                        HStack {
-                            Button { NSWorkspace.shared.activateFileViewerSelecting([row.url]) } label: { Image(systemName: "magnifyingglass") }
-                                .help(tr("Reveal", "定位"))
-                            Button(row.excluded ? tr("Restore", "恢复同步") : tr("Exclude", "排除同步")) { workspace.review([row]) }
-                                .disabled(workspace.locked || workspace.busy)
-                        }.buttonStyle(.borderless)
-                    }.width(116)
+                HStack(spacing: 10) {
+                    Text(tr("Folder", "目录")).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(tr("Files", "文件")).frame(width: 72, alignment: .trailing)
+                    Text(tr("Size", "大小")).frame(width: 98, alignment: .trailing)
+                    Text(tr("Action", "操作")).frame(width: 122, alignment: .trailing)
                 }
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 7)
+                List(selection: $selection) {
+                    ForEach(visible) { row in
+                        folderRow(row)
+                            .tag(row.id)
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                            .listRowInsets(EdgeInsets(top: 3, leading: 10, bottom: 3, trailing: 10))
+                    }
+                }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
                 .overlay {
                     if visible.isEmpty {
                         ContentUnavailableView(tr("No matching folders", "没有匹配的目录"), systemImage: "folder", description: Text(tr("Check the project, search or selected rules.", "检查项目、搜索词或已启用的规则。")))
@@ -134,8 +147,46 @@ struct FolderList: View {
                         workspace.review(chosen)
                     }.disabled(chosen.isEmpty || workspace.locked || workspace.busy)
                 }.padding(14)
-            }.onChange(of: filter) { selection.removeAll() }.onChange(of: workspace.folderScope) { selection.removeAll() }
+            }
+            .panelSurface(cornerRadius: 18)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 10)
+            .onChange(of: filter) { selection.removeAll() }.onChange(of: workspace.folderScope) { selection.removeAll() }
         }
+    }
+
+    private func folderRow(_ row: FolderRecord) -> some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 10) {
+                Image(systemName: row.excluded ? "internaldrive.fill" : "folder.fill")
+                    .foregroundStyle(row.excluded ? Color.orange : Color.accentColor)
+                    .frame(width: 22)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(row.url.lastPathComponent).font(.callout.weight(.medium)).lineLimit(1)
+                    Text(row.url.deletingLastPathComponent().path)
+                        .font(.caption)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .foregroundStyle(.secondary)
+                }
+                .help(row.url.path)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Text(row.files.formatted()).font(.callout.monospacedDigit()).frame(width: 72, alignment: .trailing)
+            Text(sizeLabel(row.bytes)).font(.callout.monospacedDigit()).frame(width: 98, alignment: .trailing)
+            HStack(spacing: 8) {
+                Button { NSWorkspace.shared.activateFileViewerSelecting([row.url]) } label: { Image(systemName: "magnifyingglass") }
+                    .help(tr("Reveal", "定位"))
+                Button(row.excluded ? tr("Restore", "恢复同步") : tr("Exclude", "排除同步")) { workspace.review([row]) }
+                    .disabled(workspace.locked || workspace.busy)
+            }
+            .buttonStyle(.borderless)
+            .frame(width: 122, alignment: .trailing)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .contentShape(Rectangle())
     }
 }
 
@@ -167,6 +218,10 @@ struct ActivityList: View {
                     }
                 }.disabled(workspace.locked || workspace.busy)
             }
+            .scrollContentBackground(.hidden)
+            .panelSurface(cornerRadius: 18)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 10)
         }
     }
 }

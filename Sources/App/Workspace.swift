@@ -39,6 +39,12 @@ enum SectionID: String, CaseIterable, Identifiable {
     }
 }
 
+private enum DiscoveryOutcome: Sendable {
+    case success(ICloudDiscoveryReport)
+    case cancelled
+    case failure
+}
+
 @MainActor final class Workspace: ObservableObject {
     @Published var library = Library()
     @Published var rows: [FolderRecord] = []
@@ -48,8 +54,15 @@ enum SectionID: String, CaseIterable, Identifiable {
     @Published var busy = false
     @Published var problem: String?
     @Published var lastScan: Date?
+    @Published var iCloudLocations: [ICloudLocation] = []
+    @Published var discoveredExclusions: [DiscoveredExclusion] = []
+    @Published var discoveryBusy = false
+    @Published var discoveryCheckedAt: Date?
+    @Published var discoveryIsIncomplete = false
+    @Published var discoveryFailureCount = 0
     @Published private(set) var locked = false
     @Published private(set) var watching = false
+    @Published private(set) var safetyConsentPending = false
     let monitor = TransferMonitor()
     var showWindow: (() -> Void)?
     private let watcher = FolderWatcher()
@@ -65,13 +78,43 @@ enum SectionID: String, CaseIterable, Identifiable {
     private var lastNotification = Date.distantPast
     private var pendingReview: (url: URL, excluding: Bool)?
     private let libraryURL: URL
+    private let discoveryEnabled: Bool
+    private var discoveryTask: Task<Void, Never>?
+    private var discoveryGeneration = UUID()
 
-    init(libraryURL: URL = Library.location) {
+    init(libraryURL: URL = Library.location, discoveryEnabled: Bool = true) {
         self.libraryURL = libraryURL
+        self.discoveryEnabled = discoveryEnabled
     }
 
     #if DEBUG
     func usePreviewStatus() { watching = true }
+
+    func loadPreviewDiscovery() {
+        iCloudLocations = [
+            ICloudLocation(kind: .iCloudDrive, url: URL(fileURLWithPath: "/Examples/iCloud Drive", isDirectory: true)),
+            ICloudLocation(kind: .documents, url: URL(fileURLWithPath: "/Examples/Documents", isDirectory: true)),
+            ICloudLocation(kind: .desktop, url: URL(fileURLWithPath: "/Examples/Desktop", isDirectory: true))
+        ]
+        let samples: [(String, ICloudLocationKind, Int, Int64, String)] = [
+            ("/Examples/Portal/Web/node_modules", .iCloudDrive, 8204, 188_400_000, "node.node-modules"),
+            ("/Examples/Notebook/.venv", .documents, 1240, 52_100_000, "python.venv")
+        ]
+        discoveredExclusions = samples.compactMap { path, kind, files, bytes, ruleID in
+            guard let rule = CacheRules.all.first(where: { $0.id == ruleID }) else { return nil }
+            return DiscoveredExclusion(
+                url: URL(fileURLWithPath: path, isDirectory: true),
+                locationKind: kind,
+                rule: rule,
+                fileCount: files,
+                bytes: bytes
+            )
+        }
+        discoveryCheckedAt = Date()
+        discoveryBusy = false
+        discoveryIsIncomplete = false
+        discoveryFailureCount = 0
+    }
     #endif
 
     var selected: Project? { library.projects.first { $0.id == projectID } ?? library.projects.first }
@@ -106,6 +149,15 @@ enum SectionID: String, CaseIterable, Identifiable {
         }
         projectID = library.projects.first?.id
         refreshWatch()
+        refreshDiscovery()
+    }
+
+    func requireSafetyConsent() {
+        safetyConsentPending = true
+    }
+
+    func grantSafetyConsent() {
+        safetyConsentPending = false
     }
 
     func stop() {
@@ -117,6 +169,63 @@ enum SectionID: String, CaseIterable, Identifiable {
         pendingFull = false
         deferred?.cancel()
         monitor.stop()
+        discoveryTask?.cancel()
+        discoveryTask = nil
+        discoveryGeneration = UUID()
+        discoveryBusy = false
+    }
+
+    func refreshDiscovery() {
+        guard discoveryEnabled, !safetyConsentPending, !locked else { return }
+        discoveryTask?.cancel()
+        let generation = UUID()
+        discoveryGeneration = generation
+        let locations = ICloudDiscovery.configuredLocations()
+        iCloudLocations = locations
+        discoveredExclusions = []
+        discoveryCheckedAt = nil
+        discoveryIsIncomplete = false
+        discoveryFailureCount = 0
+        guard !locations.isEmpty else {
+            discoveryBusy = false
+            discoveryCheckedAt = Date()
+            discoveryTask = nil
+            return
+        }
+        discoveryBusy = true
+        discoveryTask = Task { [weak self] in
+            let worker = Task.detached(priority: .utility) { () -> DiscoveryOutcome in
+                do {
+                    return .success(try ICloudDiscovery.discover())
+                } catch is CancellationError {
+                    return .cancelled
+                } catch {
+                    return .failure
+                }
+            }
+            let outcome = await withTaskCancellationHandler {
+                await worker.value
+            } onCancel: {
+                worker.cancel()
+            }
+            guard let self, !Task.isCancelled, self.discoveryGeneration == generation else { return }
+            switch outcome {
+            case .success(let report):
+                self.iCloudLocations = report.locations
+                self.discoveredExclusions = report.exclusions
+                self.discoveryIsIncomplete = !report.isComplete
+                self.discoveryFailureCount = report.failedLocationCount
+                self.discoveryCheckedAt = Date()
+                self.discoveryBusy = false
+            case .failure:
+                self.discoveryIsIncomplete = true
+                self.discoveryFailureCount = 1
+                self.discoveryCheckedAt = Date()
+                self.discoveryBusy = false
+            case .cancelled:
+                break
+            }
+        }
     }
 
     func project(_ id: String) -> Project? { library.projects.first { $0.id == id } }
@@ -159,7 +268,7 @@ enum SectionID: String, CaseIterable, Identifiable {
         return alert.runModal() == .alertSecondButtonReturn
     }
 
-    func addProject() {
+    func addProject(startingAt directory: URL? = nil) {
         guard !busy, !locked else { return }
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
@@ -168,6 +277,9 @@ enum SectionID: String, CaseIterable, Identifiable {
         panel.allowsMultipleSelection = false
         panel.prompt = tr("Inspect", "检查目录")
         panel.message = tr("Choose one iCloud Drive project. The first scan is read-only.", "选择 iCloud 云盘中的一个项目。首次扫描只读，不会排除任何目录。")
+        if let directory {
+            panel.directoryURL = directory
+        }
         guard panel.runModal() == .OK, let url = panel.url?.standardizedFileURL else { return }
         do {
             try CloudSafety.validateRoot(url)
@@ -196,7 +308,7 @@ enum SectionID: String, CaseIterable, Identifiable {
     }
 
     func updateProject(_ id: String, change: (inout Project) -> Void) {
-        guard !locked, !busy, let index = library.projects.firstIndex(where: { $0.id == id }) else { return }
+        guard !locked, let index = library.projects.firstIndex(where: { $0.id == id }) else { return }
         change(&library.projects[index])
         ready.removeValue(forKey: id)
         newPaths.removeAll()

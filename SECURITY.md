@@ -4,7 +4,7 @@ English | [简体中文](#简体中文)
 
 ## Supported version
 
-Security and data-safety reports are most useful for **CloudOmit 0.1.0 on macOS 14
+Security and data-safety reports are most useful for **CloudOmit 0.1.1 on macOS 14
 or later**. Older or locally modified builds may receive no coordinated fix.
 
 ## Reporting a security or data-safety problem
@@ -41,6 +41,13 @@ If a file cannot be made safely anonymous, describe its structure instead of
 sending it. Review logs and screenshots at full resolution before sharing.
 
 ## Safe testing and scope
+
+CloudOmit 0.1.1 adds a blocking first-run safety notice, public-API iCloud
+location detection and a bounded read-only search for already-excluded known
+caches. Before the notice is acknowledged, the app must not start project
+watchers, discovery scans, or exclusions. Discovery must never add projects or
+change sync state. The synthetic preview renderer is compiled only in Debug
+builds and must not use real project or account data.
 
 Test only with data you own or are explicitly authorized to use, ideally in a
 disposable local test account and synthetic iCloud content. Do not:
@@ -112,7 +119,7 @@ sanitized technical details.
 ## 支持的版本
 
 与安全和数据安全有关的报告，最适用于 **macOS 14 或更高版本上的 CloudOmit
-0.1.0**。较旧版本或本地修改版本可能无法获得协同修复。
+0.1.1**。较旧版本或本地修改版本可能获得协同修复，但优先报告当前版本。
 
 ## 报告安全或数据安全问题
 

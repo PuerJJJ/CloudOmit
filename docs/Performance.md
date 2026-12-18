@@ -31,11 +31,13 @@ Run / 运行命令：
 
 The full scan ran first, followed sequentially by the one-project incremental scan. Both use a monotonic clock. The fixture generator, compiler time, and cleanup time are excluded from the reported scan elapsed times.
 
+In 0.1.1, directory traversal uses local `lstat` metadata instead of asking Foundation to prefetch URL resource keys for every entry. This avoids one FileProvider attribute round trip per file. iCloud sync state is read separately only for actual candidates and safety checks. On iCloud-backed folders, that difference is much larger than the synthetic local timing below.
+
 完整扫描先执行，随后顺序执行单项目增量扫描，两者都使用单调时钟计时。测试数据生成、编译时间和清理时间均不计入报告的扫描耗时。
 
 ## Environment / 测试环境
 
-- Date / 日期：`2026-12-18 12:55 CST`
+- Date / 日期：`2026-12-18 14:52 CST`
 - Machine / 机器：Apple M1 Pro, `16 GiB` memory / 内存
 - OS / 操作系统：macOS `27.3` (`26C62`), local APFS temporary volume / 本地 APFS 临时卷
 - Compiler / 编译器：Apple Swift `6.4.4` (`swiftlang-6.4.4.3.6`), invoked in Swift 5 language mode / 以 Swift 5 语言模式调用
@@ -48,11 +50,15 @@ The full scan ran first, followed sequentially by the one-project incremental sc
 | Cache hits / 缓存命中 | 200 | 1 |
 | Scanned files / 扫描文件数 | 100,000 | 500 |
 | Scanned logical bytes / 扫描逻辑字节数 | 100,000 | 500 |
-| Elapsed / 耗时 | 10,658.779 ms | 52.462 ms |
+| Elapsed / 耗时 | 1,606.989 ms | 7.024 ms |
 
-Measured elapsed-time speedup for the scoped incremental scan: **203.17×**. The run reported `cleanup_verified=true`.
+Measured elapsed-time speedup for the scoped incremental scan: **228.79×**. The run reported `cleanup_verified=true`.
 
-实测限定范围的增量扫描耗时加速比为 **203.17×**。运行报告 `cleanup_verified=true`。
+实测限定范围的增量扫描耗时加速比为 **228.79×**。运行报告 `cleanup_verified=true`。
+
+For comparison, the 0.1.0 run on this machine measured `10,658.779 ms` for the full scan and `52.462 ms` for the incremental scan. The 0.1.1 metadata-only traversal reduced those samples to `1,606.989 ms` and `7.024 ms` respectively. A separate read-only discovery sample on this Mac inspected `115,732` directory entries across three active iCloud locations in `11.868 s` and found `8` already-excluded cache folders. These are single warm samples, not guarantees for every folder or network condition.
+
+作为对比，0.1.0 在同一台机器上的完整扫描为 `10,658.779 ms`，增量扫描为 `52.462 ms`；0.1.1 改为本地元数据遍历后分别降到 `1,606.989 ms` 和 `7.024 ms`。另一次只读发现采样在本机三个活跃 iCloud 位置上检查了 `115,732` 个目录项，用时 `11.868 s`，找到 `8` 个已排除缓存目录。这些均是单次热缓存采样，不保证所有目录或网络条件都一致。
 
 ## Limits / 测试局限
 
