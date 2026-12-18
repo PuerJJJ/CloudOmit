@@ -1,0 +1,39 @@
+name: Feature request / 功能建议
+description: Suggest an improvement to CloudOmit without including real logs or personal data. / 提出 CloudOmit 改进建议；请勿包含真实日志或个人数据。
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Privacy / 隐私**
+
+        Write in English or 中文. Do not paste or attach real logs, iCloud paths, filenames, screenshots, credentials, or personal data. Use placeholders and a minimal example.
+
+        可使用英文或中文。请勿粘贴或上传真实日志、iCloud 路径、文件名、截图、凭据或个人数据；请使用占位符和最小示例。
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or workflow / 问题或使用场景
+      description: What are you trying to do, and why is it difficult today? / 你想完成什么？目前为什么困难？
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution / 建议方案
+      description: Describe the expected behavior and any important edge cases. / 描述预期行为及重要边界情况。
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered / 考虑过的替代方案
+      description: Optional. Describe workarounds or other approaches. / 可选，描述现有变通方式或其他方案。
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy confirmation / 隐私确认
+      options:
+        - label: This request contains no real logs, paths, filenames, screenshots, credentials, or personal data. / 本建议不包含真实日志、路径、文件名、截图、凭据或个人数据。
+          required: true

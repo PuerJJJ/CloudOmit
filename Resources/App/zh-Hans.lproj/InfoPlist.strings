@@ -1,0 +1,3 @@
+"NSDocumentsFolderUsageDescription" = "检查你选择的 iCloud 项目及缓存目录。";
+"NSDesktopFolderUsageDescription" = "检查桌面中你选择的 iCloud 项目及缓存目录。";
+"NSUbiquitousContainersUsageDescription" = "观察云盘传输进度，管理你选定的缓存目录。";

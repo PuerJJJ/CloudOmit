@@ -1,0 +1,66 @@
+# Performance / 性能
+
+## Scope / 测试范围
+
+This benchmark validates a real 100,000-file scan using only a fully synthetic, non-iCloud temporary project created on the local Mac. It does not read any real user project or iCloud content.
+
+本基准仅在 Mac 本地一个完全合成、非 iCloud 的临时项目中验证真实的 100,000 文件扫描。它不会读取任何真实用户项目或 iCloud 内容。
+
+- Fixture / 测试数据：`200` synthetic projects, each with an adjacent `package.json` and `node_modules/synthetic-package/cache/`; each cache directory contains `10` shards × `50` files, totaling `100,000` cache files at `1` logical byte each (`100,000` bytes).
+- 测试数据：`200` 个合成项目，每个项目旁边都有 `package.json` 与 `node_modules/synthetic-package/cache/`；每个缓存目录包含 `10` 个分片 × `50` 个文件，共 `100,000` 个缓存文件，每个文件 `1` 个逻辑字节，合计 `100,000` 字节。
+- Ordinary data / 普通数据：`650` unrelated regular files totaling `24,150` bytes (`package.json`, source text, project notes, and documentation).
+- 普通数据：`650` 个无关普通文件，共 `24,150` 字节（`package.json`、源码文本、项目笔记和文档）。
+- Scan configuration / 扫描配置：`CacheScanner.scan(root:enabled:custom:under:)`, `enabled: CacheRules.defaults`, `custom: []`.
+- 扫描配置：`CacheScanner.scan(root:enabled:custom:under:)`、`enabled: CacheRules.defaults`、`custom: []`。
+- Incremental definition / 增量定义：a second scan restricted with `under:` to one project (`project-100`), not a persistent index or changed-file journal.
+- 增量定义：第二次扫描通过 `under:` 限定到一个项目（`project-100`），并非持久化索引或变更文件日志。
+- Integrity checks / 完整性断言：expected hit count, total file count, total logical byte count, unique hit paths, root containment, incremental scope, and post-run cleanup.
+- 完整性断言：预期命中数、总文件数、总逻辑字节数、命中路径唯一性、根目录约束、增量扫描范围以及运行结束后的清理。
+
+## Method / 测试方法
+
+Run / 运行命令：
+
+```bash
+./Scripts/benchmark.sh
+```
+
+`Scripts/benchmark.sh` compiles `Sources/Core/Rules.swift`, `Sources/Core/Scanner.swift`, and `Benchmarks/Scan.swift` with `swiftc -O -swift-version 5` to `build/CloudOmitBenchmark`, then runs it once. The fixture is created under `FileManager.default.temporaryDirectory` with a UUID suffix after explicitly rejecting `Library/Mobile Documents` and `Library/CloudStorage`. A `defer` cleanup block removes only that uniquely named test directory, and the run verifies that the directory is gone.
+
+`Scripts/benchmark.sh` 使用 `swiftc -O -swift-version 5` 将 `Sources/Core/Rules.swift`、`Sources/Core/Scanner.swift` 和 `Benchmarks/Scan.swift` 编译为 `build/CloudOmitBenchmark`，随后只运行一次。测试数据在明确拒绝 `Library/Mobile Documents` 与 `Library/CloudStorage` 后，创建于带 UUID 后缀的 `FileManager.default.temporaryDirectory` 下。`defer` 清理块只删除这个唯一命名的测试目录，运行结束时还会验证目录已不存在。
+
+The full scan ran first, followed sequentially by the one-project incremental scan. Both use a monotonic clock. The fixture generator, compiler time, and cleanup time are excluded from the reported scan elapsed times.
+
+完整扫描先执行，随后顺序执行单项目增量扫描，两者都使用单调时钟计时。测试数据生成、编译时间和清理时间均不计入报告的扫描耗时。
+
+## Environment / 测试环境
+
+- Date / 日期：`2026-12-18 12:55 CST`
+- Machine / 机器：Apple M1 Pro, `16 GiB` memory / 内存
+- OS / 操作系统：macOS `27.3` (`26C62`), local APFS temporary volume / 本地 APFS 临时卷
+- Compiler / 编译器：Apple Swift `6.4.4` (`swiftlang-6.4.4.3.6`), invoked in Swift 5 language mode / 以 Swift 5 语言模式调用
+
+## Measured result / 实测结果
+
+| Metric / 指标 | Full scan / 完整扫描 | Incremental scan / 增量扫描 |
+| --- | ---: | ---: |
+| Scope / 范围 | Entire synthetic root / 整个合成根目录 | One project (`project-100`) / 单个项目 |
+| Cache hits / 缓存命中 | 200 | 1 |
+| Scanned files / 扫描文件数 | 100,000 | 500 |
+| Scanned logical bytes / 扫描逻辑字节数 | 100,000 | 500 |
+| Elapsed / 耗时 | 10,658.779 ms | 52.462 ms |
+
+Measured elapsed-time speedup for the scoped incremental scan: **203.17×**. The run reported `cleanup_verified=true`.
+
+实测限定范围的增量扫描耗时加速比为 **203.17×**。运行报告 `cleanup_verified=true`。
+
+## Limits / 测试局限
+
+- This is one sequential sample on one machine, not a statistical performance guarantee. Filesystem metadata was already warm from fixture creation and the full scan preceded the incremental scan.
+- 这是单台机器上的一次顺序采样，不是统计意义上的性能保证；测试数据刚创建，且完整扫描先于增量扫描，文件系统元数据处于热状态。
+- The incremental comparison measures `under:` subtree pruning only. `CacheScanner.scan` is stateless, so this does not measure a persistent index, change journal, or incremental re-scan after edits.
+- 增量对比只衡量 `under:` 的子树裁剪。`CacheScanner.scan` 是无状态扫描，因此没有衡量持久化索引、变更日志或编辑后的增量重扫。
+- The 100,000 files are 1 logical byte each in a regular directory tree. Real caches contain larger files, deep package trees, symlinks, aliases, cloud placeholders, permission failures, and concurrent changes; those conditions and allocated disk usage are not represented here.
+- 这 100,000 个文件位于规则目录树中且每个仅 1 个逻辑字节。真实缓存包含更大文件、更深的依赖树、符号链接、别名、云占位文件、权限错误和并发变化；本测试没有覆盖这些情况，也不衡量实际占用磁盘空间。
+- Scanner correctness beyond the asserted count, byte total, uniqueness, containment, scope, and cleanup checks is covered by separate tests, not by this benchmark.
+- 除断言的数量、字节总数、唯一性、路径约束、范围和清理外，扫描器正确性由其他测试覆盖，而不是由本基准覆盖。

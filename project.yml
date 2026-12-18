@@ -1,0 +1,96 @@
+name: CloudOmit
+options:
+  minimumXcodeGenVersion: 2.41.0
+  deploymentTarget:
+    macOS: '14.0'
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+  developmentLanguage: en
+settings:
+  base:
+    SWIFT_VERSION: '5.0'
+    MACOSX_DEPLOYMENT_TARGET: '14.0'
+    MARKETING_VERSION: 0.1.0
+    CURRENT_PROJECT_VERSION: 1
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: '-'
+    ENABLE_HARDENED_RUNTIME: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    SWIFT_STRICT_CONCURRENCY: minimal
+    SWIFT_EMIT_LOC_STRINGS: NO
+    GENERATE_INFOPLIST_FILE: YES
+    ONLY_ACTIVE_ARCH: NO
+    DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
+  configs:
+    Debug:
+      ENABLE_TESTABILITY: YES
+    Release:
+      ENABLE_TESTABILITY: NO
+      CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
+      GCC_GENERATE_DEBUGGING_SYMBOLS: NO
+      OTHER_SWIFT_FLAGS: '$(inherited) -gnone -file-prefix-map "$(SRCROOT)=."'
+      OTHER_LDFLAGS: '$(inherited) -Wl,-S'
+      STRIP_INSTALLED_PRODUCT: YES
+targets:
+  CloudOmitCore:
+    type: library.static
+    platform: macOS
+    sources: [Sources/Core]
+    settings:
+      DEFINES_MODULE: YES
+      SWIFT_INSTALL_OBJC_HEADER: NO
+      SKIP_INSTALL: YES
+  CloudOmitFinder:
+    type: app-extension
+    platform: macOS
+    sources: [Sources/Finder]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.puerjjj.CloudOmit.Finder
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: Resources/Finder.plist
+        CODE_SIGN_ENTITLEMENTS: Resources/Finder.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+  CloudOmit:
+    type: application
+    platform: macOS
+    sources:
+      - Sources/App
+      - path: Resources/App
+        buildPhase: resources
+      - path: LICENSE
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.puerjjj.CloudOmit
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: Resources/App.plist
+        LD_RUNPATH_SEARCH_PATHS: '$(inherited) @executable_path/../Frameworks'
+    dependencies:
+      - target: CloudOmitCore
+      - target: CloudOmitFinder
+        embed: true
+  CloudOmitTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [Tests]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.puerjjj.CloudOmit.Tests
+        ENABLE_HARDENED_RUNTIME: NO
+    dependencies:
+      - target: CloudOmitCore
+schemes:
+  CloudOmit:
+    build:
+      targets:
+        CloudOmit: all
+        CloudOmitTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets: [CloudOmitTests]
+    archive:
+      config: Release

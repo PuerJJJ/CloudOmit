@@ -1,0 +1,16 @@
+build/
+.build/
+DerivedData/
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+.DS_Store
+.env*
+*.p12
+*.mobileprovision
+*.provisionprofile
+*.cer
+*.key
+*.dmg
+*.zip
+.local/

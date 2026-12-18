@@ -1,0 +1,103 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag (vX.Y.Z)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-26
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Check out existing release tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Tag must use vX.Y.Z format." >&2
+            exit 1
+          fi
+          git fetch --depth=1 --force origin "refs/tags/${TAG}:refs/tags/${TAG}"
+          git rev-parse --verify "refs/tags/${TAG}^{commit}" >/dev/null
+          git checkout --detach "refs/tags/${TAG}"
+
+      - name: Verify tag matches project version
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          project_version="$(grep -m1 -E '^[[:space:]]*MARKETING_VERSION:' project.yml | cut -d: -f2 | tr -d " '\"")"
+          if [[ -z "$project_version" || "$project_version" != "${TAG#v}" ]]; then
+            echo "Tag $TAG does not match project MARKETING_VERSION $project_version." >&2
+            exit 1
+          fi
+
+      - name: Ensure release does not exist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          existing_tags="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq '.[].tag_name')"
+          if grep -Fxq -- "$TAG" <<< "$existing_tags"; then
+            echo "A release already exists for $TAG." >&2
+            exit 1
+          fi
+
+      - name: Install XcodeGen
+        run: HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+
+      - name: Build universal release
+        run: |
+          xcodegen generate
+          xcodebuild -project CloudOmit.xcodeproj -scheme CloudOmit -configuration Release -derivedDataPath build/DerivedData -destination 'generic/platform=macOS' ARCHS='arm64 x86_64' ONLY_ACTIVE_ARCH=NO build
+
+      - name: Verify built app version
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          info_plist="build/DerivedData/Build/Products/Release/CloudOmit.app/Contents/Info.plist"
+          built_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$info_plist")"
+          if [[ "$built_version" != "${TAG#v}" ]]; then
+            echo "Built app version $built_version does not match tag $TAG." >&2
+            exit 1
+          fi
+
+      - name: Package and verify release
+        run: |
+          bash Scripts/package.sh
+          bash Scripts/verify-release.sh
+
+      - name: Create draft GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          assets=()
+          for asset in build/release/*; do
+            [[ -f "$asset" ]] || continue
+            assets+=("$asset")
+          done
+          if (( ${#assets[@]} == 0 )); then
+            echo "No release assets found in build/release." >&2
+            exit 1
+          fi
+          gh release create "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "CloudOmit ${TAG#v}" --generate-notes

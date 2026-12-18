@@ -1,0 +1,53 @@
+name: Bug report / 问题反馈
+description: Report a reproducible CloudOmit problem without real logs or personal data. / 报告可复现问题；请勿附真实日志或个人数据。
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Privacy / 隐私**
+
+        Write in English or 中文. Do not paste or attach real logs, iCloud paths, filenames, screenshots, credentials, or personal data. Use placeholders and a minimal reproduction.
+
+        可使用英文或中文。请勿粘贴或上传真实日志、iCloud 路径、文件名、截图、凭据或个人数据；请使用占位符并提供最小复现。
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary / 问题概述
+      description: What happened, and which CloudOmit and macOS versions are involved? / 发生了什么？涉及哪个 CloudOmit 和 macOS 版本？
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / 复现步骤
+      description: List the smallest reliable sequence of steps. / 请列出最小且稳定的复现步骤。
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected and actual behavior / 预期与实际表现
+      description: Describe what you expected and what happened instead. / 描述预期结果与实际结果。
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment / 环境
+      description: CloudOmit version, macOS version, and Mac architecture. / CloudOmit 版本、macOS 版本和 Mac 架构。
+      placeholder: CloudOmit 0.1.0, macOS 14, Apple silicon
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy confirmation / 隐私确认
+      options:
+        - label: I removed real logs, paths, filenames, screenshots, credentials, and personal data. / 我已移除真实日志、路径、文件名、截图、凭据和个人数据。
+          required: true
