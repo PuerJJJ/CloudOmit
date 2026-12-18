@@ -2,6 +2,7 @@ import AppKit
 import CloudOmitCore
 import FinderSync
 import SwiftUI
+import UserNotifications
 
 @main struct CloudOmitApp: App {
     @NSApplicationDelegateAdaptor(CloudDelegate.self) private var delegate
@@ -16,7 +17,7 @@ import SwiftUI
     }
 }
 
-@MainActor final class CloudDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+@MainActor final class CloudDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserNotificationCenterDelegate {
     private static let safetyNoticeKey = "safetyNoticeAccepted.v1"
     private static let menuBarMigrationKey = "menuMetricCombinedDefault.v1"
 
@@ -42,6 +43,7 @@ import SwiftUI
             return
         }
         #endif
+        UNUserNotificationCenter.current().delegate = self
         migrateMenuBarPreferenceIfNeeded()
         workspace.showWindow = { [weak self] in self?.presentMainInterface() }
         bridge.register()
@@ -142,6 +144,41 @@ import SwiftUI
     }
 
     func applicationWillTerminate(_ notification: Notification) { workspace.stop() }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        let rawDestination = response.notification.request.content.userInfo["destination"] as? String
+        let destination = rawDestination.flatMap { SectionID(rawValue: $0) } ?? .transfers
+        Task { @MainActor [weak self] in
+            guard let self else {
+                completionHandler()
+                return
+            }
+            self.present(destination)
+            completionHandler()
+        }
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler([.banner, .list, .sound])
+    }
+
+    private func present(_ destination: SectionID) {
+        guard !workspace.safetyConsentPending else {
+            presentConsentWindow()
+            return
+        }
+        workspace.folderScope = nil
+        workspace.page = destination
+        open()
+    }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         sender !== consentWindow

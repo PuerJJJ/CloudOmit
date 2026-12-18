@@ -6,7 +6,7 @@
 
 **项目留在 iCloud 云盘，可重建的缓存只留在 Mac。** CloudOmit 是一个原生 macOS 菜单栏工具：查看系统报告的上传、下载活动，自动识别 iCloud 同步位置，先只读预览缓存，再由你逐项确认是否排除，不用搬走项目或修改开发路径。
 
-[**下载 v0.1.1**](https://github.com/PuerJJJ/CloudOmit/releases/tag/v0.1.1) · [DMG](https://github.com/PuerJJJ/CloudOmit/releases/download/v0.1.1/CloudOmit-0.1.1-universal.dmg) · [ZIP](https://github.com/PuerJJJ/CloudOmit/releases/download/v0.1.1/CloudOmit-0.1.1-universal.zip) · [SHA-256](https://github.com/PuerJJJ/CloudOmit/releases/download/v0.1.1/SHA256SUMS.txt) · [使用指南](docs/Guide.zh-CN.md) · [MIT 许可](LICENSE)
+[**下载 v0.1.2**](https://github.com/PuerJJJ/CloudOmit/releases/tag/v0.1.2) · [DMG](https://github.com/PuerJJJ/CloudOmit/releases/download/v0.1.2/CloudOmit-0.1.2-universal.dmg) · [ZIP](https://github.com/PuerJJJ/CloudOmit/releases/download/v0.1.2/CloudOmit-0.1.2-universal.zip) · [SHA-256](https://github.com/PuerJJJ/CloudOmit/releases/download/v0.1.2/SHA256SUMS.txt) · [使用指南](docs/Guide.zh-CN.md) · [MIT 许可](LICENSE)
 
 macOS 14 及以上 · Apple 芯片与 Intel 通用版 · SwiftUI + AppKit · 简体中文 / English
 
@@ -14,7 +14,7 @@ macOS 14 及以上 · Apple 芯片与 Intel 通用版 · SwiftUI + AppKit · 简
 
 ![CloudOmit 概览：合成演示数据与透明玻璃界面](docs/images/overview-zh-CN.png)
 
-*截图来自实际构建的应用界面；项目名、文件路径和传输数据均为演示数据，背景是用于展示玻璃材质的合成图片，不代表你的桌面。*
+*截图来自实际构建的应用界面；项目名、文件路径和传输数据均为演示数据，背景统一使用纯白色，用于展示半透明材质，不代表你的桌面。*
 
 ## 它解决什么问题
 
@@ -28,6 +28,13 @@ CloudOmit 处理的是其中**可避免的那部分负担**：
 - **先看清楚，再决定。** 自动识别只读；已有缓存需要人工确认；自动排除需要按项目主动开启并满足严格条件。工具会校验身份、祖先、云端状态和目录树，写入前再次复核。
 
 **它不能做什么：** CloudOmit 不是 iCloud 修复服务，不能强制上传、修复 iCloud 后台或 icloud.com 状态，也不能保证所有卡住的队列都会恢复。如果 iCloud 服务、账号状态或系统后台本身异常，请按 Apple 官方途径单独处理；CloudOmit 不取代系统诊断，也不会声称某个网络或缓存是唯一根因。
+
+## v0.1.2 更新
+
+- **点击通知进入实时传输**：长时间没有进展时，即使主窗口已关闭也会发出通知；点击通知会激活 CloudOmit 并直接打开“实时传输”。
+- **规则一键预设**：规则中心新增 **推荐**（默认选择）、**加强**（常见依赖与构建缓存）和 **最强**（全部内置规则）。预设只改变识别范围，标记“先确认”的规则仍需确认，绝不会因此变成自动排除。
+- **文档与截图更清楚**：README 补充不安装替代方案、`.DS_Store` 排查和新界面说明；所有预览截图统一为纯白背景，并新增实时传输页面截图。
+- **验证**：70 项 XCTest 全部通过，包含预设嵌套和范围覆盖。
 
 ## v0.1.1 更新
 
@@ -45,10 +52,10 @@ CloudOmit 处理的是其中**可避免的那部分负担**：
 
 ```sh
 cd ~/Downloads
-shasum -a 256 CloudOmit-0.1.1-universal.dmg
+shasum -a 256 CloudOmit-0.1.2-universal.dmg
 ```
 
-1. 从[同一发布页](https://github.com/PuerJJJ/CloudOmit/releases/tag/v0.1.1)下载安装包和校验文件，将计算出的 SHA-256 与对应行逐字比较；如果使用 ZIP，请替换为 ZIP 文件名。
+1. 从[同一发布页](https://github.com/PuerJJJ/CloudOmit/releases/tag/v0.1.2)下载安装包和校验文件，将计算出的 SHA-256 与对应行逐字比较；如果使用 ZIP，请替换为 ZIP 文件名。
 2. 打开 DMG 把 CloudOmit 拖入“应用程序”，或解压 ZIP 后把应用移入“应用程序”，再从访达打开。
 3. **公开版使用 ad hoc 签名，没有 Developer ID 签名，未经 Apple 公证。** macOS 可能阻止首次启动。只有在来源可信、校验一致并决定信任该构建时，才继续；遇到阻止时按[用户指南](docs/Guide.zh-CN.md)从“系统设置 → 隐私与安全性 → 仍要打开”单独允许该应用。**不要关闭 Gatekeeper、SIP 或移除安全元数据。** 不接受 ad hoc 签名或无法校验时，请从源码自行构建。
 
@@ -78,17 +85,46 @@ shasum -a 256 CloudOmit-0.1.1-universal.dmg
 
 ![菜单栏弹出面板示例](docs/images/menu-zh-CN.png)
 
+![统一纯白背景下的实时传输页面截图](docs/images/transfers-zh-CN.png)
+
 ## 功能与安全边界
 
-- **内置规则与手动复核**：97 条内置规则，默认启用 11 条识别规则；`build`、`dist`、`.venv` 等更宽泛的目录默认只识别、不自动处理。[查看完整规则表](docs/Rules.md)。规则中心目录可独立滚动，修改开关会立即保存并请求后续扫描。
+- **内置规则与手动复核**：97 条内置规则，默认启用 11 条识别规则；`build`、`dist`、`.venv` 等更宽泛的目录默认只识别、不自动处理。规则页可用 **推荐 / 加强 / 最强** 一键选择，自定义规则会保留。[查看完整规则表](docs/Rules.md)。规则中心目录可独立滚动，修改开关会立即保存并请求后续扫描。
 - **不改项目路径**：只通过公开属性设置标记，不迁移项目、不用软链接替换目录、不读写 iCloud 私有数据库、不重启同步进程。工具不能强制上传、修复云盘后台或仅凭停滞断言网络故障。
 - **写入前复核**：校验目录身份、祖先、云端状态和目录树。共享项、占位文件、应用包、受保护数据和不安全链接都可能阻止操作。回读只确认本机标记，不表示云端处理完成。
 - **访达集成可选**：在系统扩展设置中开启 CloudOmit Finder，或使用访达“服务”菜单。“排除 iCloud 同步”“恢复同步”都只发起复核，仍需在主应用确认。菜单位置、登录项和可用性取决于系统和签名，不可用时请用主窗口。
-- **玻璃与外观选项**：在“设置 → 通用 → 窗口材质”选择“透明玻璃（默认）”或“经典纯色”；“外观”可单独选择跟随系统、浅色或深色。透明玻璃会显示桌面透过磨砂窗口的效果；真实应用使用系统材质，本文截图使用合成桌面背景。
+- **玻璃与外观选项**：在“设置 → 通用 → 窗口材质”选择“透明玻璃（默认）”或“经典纯色”；“外观”可单独选择跟随系统、浅色或深色。透明玻璃会显示桌面透过磨砂窗口的效果；真实应用使用系统材质，本文截图统一使用纯白预览背景。
 
 ![设置页：窗口材质与菜单栏显示选项](docs/images/settings-zh-CN.png)
 
 - **数据留在本机**：全局进度来自系统公开通知；文件明细限于已登记项目；自动发现结果仅保存在运行内存。路径、规则、恢复例外及最多 300 条活动记录仅保存在本机，备份可能包含完整文件。无遥测，不需输入 iCloud 凭据。
+
+## 不想安装软件时怎么办
+
+CloudOmit 不是必装工具。最干净、只用系统自带功能的替代方案，是把代码项目放在 iCloud 之外，用 Git 同步源码：
+
+1. **先把项目复制出 iCloud。** 在访达中把项目从 iCloud 云盘复制到本机这样的目录：`~/Developer`。打开副本并运行需要的构建或测试，确认文件完整。在副本验证并另行备份之前，不要删除 iCloud 里的原项目。
+2. **依赖在本机重建。** 在本地项目中重新安装依赖，源码用 Git 远程仓库或其他你控制的备份同步。`node_modules`、`DerivedData`、`.venv`、`build`、`dist` 等生成目录就不再经过 iCloud。
+3. **如果项目必须留在 iCloud**，macOS 访达没有受支持的“只忽略某个子文件夹”开关。不借助 CloudOmit 等工具时，可靠做法是在本机克隆项目来开发，只把源码或少量文档留在 iCloud。部分工具链支持把缓存位置改到本机磁盘；除非确认工具链支持，否则不要依赖符号链接。
+4. **临时卡住时**，先备份、关闭正在写入项目的应用，再按下面的 `.DS_Store` 步骤排查。这些步骤不能修复异常的 iCloud 后台服务；如果重启后仍不前进，请联系 Apple 支持。
+
+## iCloud 卡在 `.DS_Store` 怎么办
+
+`.DS_Store` 是访达生成的隐藏元数据文件，不是项目源码，也不是缓存目录。CloudOmit 只对目录应用规则，不会删除单个文件，因此它不能排除或清理 `.DS_Store`；它出现在传输队列里，往往是访达或 iCloud 同步状态异常的表现，并不代表这个大文件本身值得保留。
+
+如果项目已经备份，并且文件都已下载到本机：
+
+```sh
+# 先只预览；请把路径替换为实际卡住的项目目录。
+project="$HOME/Library/Mobile Documents/com~apple~CloudDocs/你的项目"
+find "$project" -name .DS_Store -type f -print
+
+# 核对清单并确认已有备份后，再只删除访达元数据。
+find "$project" -name .DS_Store -type f -delete
+killall Finder
+```
+
+等待一会儿，让 iCloud 重新处理队列；如果仍没有变化，可重新打开相关应用或重启 Mac。不要使用范围过大的 `rm -rf`，不要删除 `.git`，不要读写 iCloud 私有数据库，也不要关闭 Gatekeeper 或 SIP。如果 `.DS_Store` 不断被重新创建并再次卡住，请按上面的方法把项目移出 iCloud，而不是反复和这个元数据文件较劲。
 
 <details><summary>查看规则中心</summary>
 
@@ -108,7 +144,7 @@ xcodebuild -project CloudOmit.xcodeproj -scheme CloudOmit -configuration Debug \
 open CloudOmit.xcodeproj
 ```
 
-v0.1.1 本地验证：69 项 XCTest 全部通过（含自动发现、菜单栏聚合和规则滚动可滚性相关实现）；临时真实 iCloud 目录排除/恢复与 FSEvents 端到端验证通过；只读发现本机 3 个活跃位置、约 12 秒内检查 115,732 个目录项并找到 8 个已有排除缓存；导出的规则页可滚内容高度为 6168 pt，可滚动到底部 Build Artifacts/Testing 区域。详见[实测范围](docs/Validation.md)与[打包验证](docs/Validation.md#reproduce-offline-checks--复现离线检查)。
+当前源码：70 项 XCTest 全部通过，包含规则预设的嵌套与覆盖检查，以及自动发现、菜单栏聚合和规则滚动实现；导出的规则页可滚内容高度为 6168 pt、视口 306 pt，显示 **推荐 11 / 加强 83 / 最强 97**，并成功滚动到底部 Build Artifacts/Testing 区域。v0.1.1 发布验证另行通过了临时真实 iCloud 目录排除/恢复、FSEvents 端到端检查，以及 3 个活跃位置共 115,732 个目录项的只读发现。详见[实测范围](docs/Validation.md)与[打包验证](docs/Validation.md#reproduce-offline-checks--复现离线检查)。
 
 [中文指南](docs/Guide.zh-CN.md) · [实测范围](docs/Validation.md) · [性能](docs/Performance.md) · [架构说明](docs/Architecture.md) · [贡献指南](CONTRIBUTING.md) · [安全报告](SECURITY.md) · [更新记录](CHANGELOG.md)
 

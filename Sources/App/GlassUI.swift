@@ -4,6 +4,7 @@ import SwiftUI
 enum AppVisualStyle {
     static let glass = "glass"
     static let classic = "classic"
+    static let previewBackground = Color.white
 }
 
 struct VisualEffectView: NSViewRepresentable {
@@ -30,45 +31,8 @@ struct VisualEffectView: NSViewRepresentable {
 
 private struct PreviewDesktopBackdrop: View {
     var body: some View {
-        ZStack {
-            LinearGradient(
-                colors: [
-                    Color(red: 0.09, green: 0.35, blue: 0.74),
-                    Color(red: 0.25, green: 0.67, blue: 0.73),
-                    Color(red: 0.58, green: 0.42, blue: 0.84)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            Circle()
-                .fill(Color.cyan.opacity(0.72))
-                .frame(width: 470, height: 470)
-                .blur(radius: 70)
-                .offset(x: -320, y: -220)
-            Circle()
-                .fill(Color.pink.opacity(0.55))
-                .frame(width: 520, height: 520)
-                .blur(radius: 90)
-                .offset(x: 360, y: 210)
-            RoundedRectangle(cornerRadius: 42, style: .continuous)
-                .fill(Color.white.opacity(0.24))
-                .frame(width: 330, height: 210)
-                .rotationEffect(.degrees(-14))
-                .offset(x: -270, y: 165)
-                .blur(radius: 1.5)
-            RoundedRectangle(cornerRadius: 38, style: .continuous)
-                .fill(Color.orange.opacity(0.62))
-                .frame(width: 290, height: 190)
-                .rotationEffect(.degrees(19))
-                .offset(x: 285, y: -190)
-                .blur(radius: 3)
-            Circle()
-                .fill(Color.white.opacity(0.22))
-                .frame(width: 260, height: 260)
-                .blur(radius: 18)
-                .offset(x: 75, y: 315)
-        }
-        .ignoresSafeArea()
+        AppVisualStyle.previewBackground
+            .ignoresSafeArea()
     }
 }
 

@@ -129,15 +129,11 @@ private struct MenuBarPreview: View {
             .padding(.horizontal, 14)
             .frame(height: 26)
             .background(
-                LinearGradient(
-                    colors: [Color(red: 0.11, green: 0.19, blue: 0.36), Color(red: 0.25, green: 0.33, blue: 0.56)],
-                    startPoint: .leading,
-                    endPoint: .trailing
-                ),
+                AppVisualStyle.previewBackground,
                 in: RoundedRectangle(cornerRadius: 8, style: .continuous)
             )
             .padding(6)
-            .preferredColorScheme(.dark)
+            .preferredColorScheme(.light)
     }
 }
 #endif

@@ -119,6 +119,27 @@ final class RulesTests: XCTestCase {
         }
     }
 
+    func testPresetsAreNestedAndKeepAmbiguousRulesNonDefault() {
+        let allIDs = Set(CacheRules.all.map(\.id))
+        let recommended = CacheRules.preset(.recommended)
+        let enhanced = CacheRules.preset(.enhanced)
+        let strongest = CacheRules.preset(.strongest)
+
+        XCTAssertEqual(recommended, CacheRules.defaults)
+        XCTAssertTrue(recommended.isSubset(of: enhanced))
+        XCTAssertTrue(enhanced.isSubset(of: strongest))
+        XCTAssertEqual(strongest, allIDs)
+        XCTAssertEqual(CacheRulePreset.allCases.count, 3)
+
+        XCTAssertTrue(enhanced.contains("swift.derived-data"))
+        XCTAssertTrue(enhanced.contains("python.venv"))
+        XCTAssertTrue(enhanced.contains("frontend.next"))
+        XCTAssertFalse(enhanced.contains("python.env-virtualenv"))
+        XCTAssertFalse(enhanced.contains("unity.user-settings"))
+        XCTAssertFalse(enhanced.contains("general.build"))
+        XCTAssertTrue(strongest.contains("general.build"))
+    }
+
     func testNodeModulesRequiresProjectProofAndPrunesNestedHits() throws {
         let root = try makeTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: root) }

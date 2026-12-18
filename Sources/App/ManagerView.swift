@@ -58,9 +58,6 @@ struct ManagerView: View {
         .preferredColorScheme(theme(appearance))
         .environment(\.locale, language == "system" ? .current : Locale(identifier: language == "zh" ? "zh-Hans" : "en"))
         .id(language)
-        .onReceive(monitor.readingChanges) { readings in
-            if readings.contains(where: { $0.stalled }) { workspace.notify(tr("A transfer may have stalled.", "有传输长时间没有进展。")) }
-        }
     }
 
     private var sidebar: some View {

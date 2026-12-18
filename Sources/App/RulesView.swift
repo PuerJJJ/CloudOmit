@@ -22,7 +22,8 @@ struct RulesView: View {
         VStack(spacing: 0) {
             header
             Divider()
-            searchAndResetBar
+            presetBar
+            searchBar
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if visibleRules.isEmpty && visibleCustomPatterns.isEmpty {
@@ -126,7 +127,92 @@ struct RulesView: View {
         .padding(.bottom, 12)
     }
 
-    private var searchAndResetBar: some View {
+    private var presetBar: some View {
+        HStack(spacing: 8) {
+            Label(tr("Quick presets", "一键选择"), systemImage: "bolt.fill")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.secondary)
+            ForEach(CacheRulePreset.allCases) { preset in
+                presetButton(preset)
+            }
+            Spacer(minLength: 8)
+            if !CacheRulePreset.allCases.contains(where: { enabled == CacheRules.preset($0) }) {
+                Text(tr("Custom selection", "自定义选择"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, 10)
+        .padding(.bottom, 2)
+    }
+
+    private func presetButton(_ preset: CacheRulePreset) -> some View {
+        let rules = CacheRules.preset(preset)
+        let active = enabled == rules
+        return Button {
+            enabled = rules
+        } label: {
+            HStack(spacing: 5) {
+                if active {
+                    Image(systemName: "checkmark")
+                        .font(.caption2.weight(.bold))
+                }
+                Text(presetTitle(preset))
+                    .font(.caption.weight(.semibold))
+                Text(rules.count.formatted())
+                    .font(.caption2.monospacedDigit())
+                    .opacity(active ? 0.85 : 0.55)
+            }
+            .foregroundStyle(active ? Color.white : Color.primary)
+            .padding(.horizontal, 10)
+            .frame(height: 25)
+            .background(
+                active ? Color.accentColor : Color(nsColor: .controlBackgroundColor),
+                in: Capsule()
+            )
+            .overlay {
+                Capsule()
+                    .strokeBorder(
+                        active ? Color.clear : Color(nsColor: .separatorColor).opacity(0.7),
+                        lineWidth: 1
+                    )
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(active ? .isSelected : [])
+        .help(presetHelp(preset))
+    }
+
+    private func presetTitle(_ preset: CacheRulePreset) -> String {
+        switch preset {
+        case .recommended: return tr("Recommended", "推荐")
+        case .enhanced: return tr("Enhanced", "加强")
+        case .strongest: return tr("Strongest", "最强")
+        }
+    }
+
+    private func presetHelp(_ preset: CacheRulePreset) -> String {
+        switch preset {
+        case .recommended:
+            return tr(
+                "Use the \(CacheRules.recommended.count) default, lower-risk rules. This is the same as resetting defaults and keeps custom patterns.",
+                "使用 \(CacheRules.recommended.count) 条默认的低风险规则，等同恢复默认，并保留自定义规则。"
+            )
+        case .enhanced:
+            return tr(
+                "Add common dependency and build caches to Recommended. Items marked “Confirm first” still require confirmation.",
+                "在推荐基础上加入常见依赖和构建缓存；标记“先确认”的项目仍然需要确认。"
+            )
+        case .strongest:
+            return tr(
+                "Enable every built-in rule, including general or ambiguous names. Confirmation rules are not made automatic.",
+                "启用全部内置规则，包括通用或含义较宽的目录名；需要确认的规则不会变成自动排除。"
+            )
+        }
+    }
+
+    private var searchBar: some View {
         HStack(spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
@@ -158,19 +244,9 @@ struct RulesView: View {
                     )
             }
             .animation(.easeOut(duration: 0.12), value: isSearchFocused)
-
-            Button {
-                enabled = CacheRules.defaults
-            } label: {
-                Label(tr("Reset defaults", "恢复默认"), systemImage: "arrow.counterclockwise")
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.regular)
-            .disabled(enabled == CacheRules.defaults)
-            .help(tr("Restore default built-in selections. Custom patterns are kept.", "恢复内置规则的默认选择，保留自定义规则。"))
         }
         .padding(.horizontal, 18)
-        .padding(.vertical, 10)
+        .padding(.vertical, 8)
     }
 
     private var emptyState: some View {

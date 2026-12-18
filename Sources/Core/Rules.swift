@@ -1220,4 +1220,105 @@ public enum CacheRules {
     public static var defaults: Set<String> {
         Set(all.lazy.filter(\.enabledByDefault).map(\.id))
     }
+
+    public static var recommended: Set<String> {
+        defaults
+    }
+
+    public static var enhanced: Set<String> {
+        recommended.union([
+            "node.npm-cache-folder",
+            "node.npm-directory",
+            "node.pnpm-store",
+            "node.yarn-cache",
+            "node.bower-components",
+            "python.hypothesis-cache",
+            "python.tox",
+            "python.nox",
+            "python.virtualenv",
+            "python.venv",
+            "python.eggs",
+            "python.egg-info",
+            "python.ipynb-checkpoints",
+            "python.pypackages",
+            "swift.build",
+            "swift.derived-data",
+            "swift.swiftpm",
+            "swift.source-packages",
+            "jvm.gradle",
+            "jvm.kotlin",
+            "jvm.m2-repository",
+            "build.target",
+            "dotnet.obj",
+            "dotnet.vs",
+            "dotnet.test-results",
+            "dotnet.nuget",
+            "cpp.cmake-files",
+            "cpp.cmake-build",
+            "rust.vendor",
+            "go.vendor",
+            "ruby.vendor-bundle",
+            "ruby.vendor-cache",
+            "ruby.sass-cache",
+            "ruby.tmp-cache",
+            "ruby.public-assets",
+            "php.vendor",
+            "php.phpunit-cache",
+            "php.laravel-bootstrap-cache",
+            "php.laravel-framework-cache",
+            "php.laravel-framework-views",
+            "php.symfony-cache",
+            "flutter.dart-tool",
+            "flutter.pub-cache",
+            "flutter.ios-pods",
+            "unity.library",
+            "unity.temp",
+            "unity.logs",
+            "unity.memory-captures",
+            "unity.build",
+            "unity.builds",
+            "frontend.next",
+            "frontend.nuxt",
+            "frontend.svelte-kit",
+            "frontend.astro",
+            "frontend.angular-cache",
+            "frontend.turbo",
+            "frontend.parcel-cache",
+            "frontend.vite",
+            "frontend.output",
+            "frontend.storybook-static",
+            "frontend.playwright-report",
+            "frontend.test-results",
+            "frontend.nyc-output",
+            "ai.huggingface-cache",
+            "ai.torch-cache",
+            "ai.torch-extensions",
+            "ai.huggingface",
+            "ai.mlruns",
+            "ai.wandb",
+            "ai.lightning-logs",
+            "ai.checkpoints",
+            "ai.saved-model"
+        ])
+    }
+
+    public static var strongest: Set<String> {
+        Set(all.map(\.id))
+    }
+
+    public static func preset(_ preset: CacheRulePreset) -> Set<String> {
+        switch preset {
+        case .recommended: return recommended
+        case .enhanced: return enhanced
+        case .strongest: return strongest
+        }
+    }
+}
+
+public enum CacheRulePreset: String, CaseIterable, Identifiable, Sendable {
+    case recommended
+    case enhanced
+    case strongest
+
+    public var id: String { rawValue }
 }

@@ -81,10 +81,17 @@ private enum DiscoveryOutcome: Sendable {
     private let discoveryEnabled: Bool
     private var discoveryTask: Task<Void, Never>?
     private var discoveryGeneration = UUID()
+    private var transferNotifications: AnyCancellable?
+    private var stalledTransferIDs: Set<String> = []
 
     init(libraryURL: URL = Library.location, discoveryEnabled: Bool = true) {
         self.libraryURL = libraryURL
         self.discoveryEnabled = discoveryEnabled
+        transferNotifications = monitor.readingChanges.sink { [weak self] readings in
+            Task { @MainActor in
+                self?.handleTransferReadings(readings)
+            }
+        }
     }
 
     #if DEBUG
@@ -248,13 +255,40 @@ private enum DiscoveryOutcome: Sendable {
         save()
     }
 
-    func notify(_ body: String) {
+    func notify(_ body: String, destination: SectionID = .transfers) {
         guard UserDefaults.standard.bool(forKey: "notifications"), Date().timeIntervalSince(lastNotification) > 30 else { return }
         lastNotification = Date()
         let content = UNMutableNotificationContent()
         content.title = "CloudOmit"
         content.body = body
+        content.userInfo = ["destination": destination.rawValue]
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+    }
+
+    private func handleTransferReadings(_ readings: [TransferReading]) {
+        let stalledReadings = readings.filter(\.stalled)
+        let stalledIDs = Set(stalledReadings.map(transferNotificationKey))
+        let newlyStalled = stalledIDs.subtracting(stalledTransferIDs)
+        stalledTransferIDs = stalledIDs
+        guard !newlyStalled.isEmpty else { return }
+        if stalledReadings.contains(where: { reading in
+            newlyStalled.contains(transferNotificationKey(reading))
+                && reading.url?.lastPathComponent == ".DS_Store"
+        }) {
+            notify(tr(
+                "A transfer may be stalled on .DS_Store. Click to view live transfers.",
+                "传输可能卡在 .DS_Store，点击查看实时传输。"
+            ))
+        } else {
+            notify(tr(
+                "A transfer may have stalled. Click to view live transfers.",
+                "有传输长时间没有进展，点击查看实时传输。"
+            ))
+        }
+    }
+
+    private func transferNotificationKey(_ reading: TransferReading) -> String {
+        reading.id + "|" + (reading.url?.standardizedFileURL.path ?? "global")
     }
 
     func confirm(_ title: String, _ detail: String, _ action: String) -> Bool {
@@ -588,11 +622,11 @@ private enum DiscoveryOutcome: Sendable {
             changed.insert(row.url)
             let label = excluding ? tr("Excluded: ", "已排除：") : tr("Rejoined iCloud: ", "已重新加入同步：")
             log(label + row.key, backup: copy)
-            if automatic { notify(tr("A cache is now local-only.", "已将一处缓存设为仅本机。")) }
+            if automatic { notify(tr("A cache is now local-only.", "已将一处缓存设为仅本机。"), destination: .exclusions) }
         } catch {
             if automatic { blockedAuto.insert(row.identity) }
             log(row.key + ": " + error.localizedDescription, failed: true)
-            if automatic { notify(tr("A folder needs review.", "有目录需要你确认。")) }
+            if automatic { notify(tr("A folder needs review.", "有目录需要你确认。"), destination: .exclusions) }
         }
     }
 }

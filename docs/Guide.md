@@ -2,7 +2,7 @@
 
 English | [简体中文](Guide.zh-CN.md)
 
-**Applies to:** CloudOmit 0.1.1 on macOS 14 or later<br>
+**Applies to:** CloudOmit 0.1.2 on macOS 14 or later<br>
 **License:** MIT<br>
 **Project and releases:** [GitHub releases](https://github.com/PuerJJJ/CloudOmit/releases)
 
@@ -65,7 +65,7 @@ recover content that another device removed.
 
 ## 2. Install and verify the app
 
-CloudOmit 0.1.1 is distributed as a universal build for Apple silicon and
+CloudOmit 0.1.2 is distributed as a universal build for Apple silicon and
 Intel Macs in DMG and ZIP form. Obtain it only from the project's release page.
 
 The release is **ad hoc signed and not notarized by Apple**. macOS may therefore
@@ -137,7 +137,8 @@ In **Settings > General > Window Material**, choose **Translucent Glass**
 **Classic Opaque** for a solid window. Appearance (System, Light, Dark) is set
 separately. If macOS Accessibility has **Reduce Transparency** enabled,
 CloudOmit automatically uses the opaque appearance. Real glass uses native
-materials; the README screenshots use an illustrative desktop backdrop.
+materials; every README screenshot uses the same solid white backdrop behind
+the window.
 
 ### Sidebar areas
 
@@ -157,7 +158,10 @@ meaning above rather than assuming an unshown button or automated action.
 The Rules list scrolls independently and its toggles remain usable while a
 background project check continues. A rule change is saved immediately and
 requests a follow-up scan; it does not mean an old scan is still blocking the
-window. Rule controls are disabled only when local settings are locked.
+window. Rule controls are disabled only when local settings are locked. The
+**Recommended**, **Enhanced**, and **Strongest** presets set the built-in
+selection in one click; presets do not bypass confirmation for rules marked
+**Confirm first**.
 
 ### Permissions and integrations
 
@@ -188,7 +192,9 @@ fail closed or defer an action when required access is missing.
   convenience, not a guarantee that every context is eligible, and they follow
   the same rule matching, confirmation, and safety checks as the main window.
 - **Notifications:** notification access is requested only when you turn on
-  notifications in Settings and can be changed later in macOS.
+  notifications in Settings and can be changed later in macOS. Clicking a
+  prolonged-no-progress notification opens **Transfers**; delivery and banner
+  style still depend on macOS settings.
 
 CloudOmit uses public macOS and Foundation interfaces: local filesystem
 metadata, URL resource values for iCloud state (including the excluded-from-
@@ -596,7 +602,7 @@ Yes. **Settings > General > Window Material** defaults to **Translucent
 Glass**; choose **Classic Opaque** if you prefer a solid surface. macOS
 Accessibility **Reduce Transparency** automatically falls back to opaque. The
 glass background depends on the desktop behind the window, while the README
-preview uses a synthetic backdrop to avoid showing personal desktop content.
+preview uses solid white to avoid showing personal desktop content.
 
 ### Will opening CloudOmit at login enable automatic exclusions?
 
@@ -612,7 +618,7 @@ available for the selection. Use CloudOmit's management window instead.
 
 ### Why does macOS say CloudOmit cannot be opened?
 
-Version 0.1.1 is ad hoc signed and not notarized. First verify the SHA-256
+Version 0.1.2 is ad hoc signed and not notarized. First verify the SHA-256
 digest against `SHA256SUMS.txt` from the official release. Only if it matches
 and you trust the build, use **System Settings > Privacy & Security > Open
 Anyway** after attempting to open the app. Never disable Gatekeeper or System

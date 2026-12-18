@@ -1,8 +1,12 @@
 # Cache rules · 缓存规则
 
-Version 0.1.1 · 97 built-in rules · 11 enabled for discovery by default. These are **not** 97 automatic exclusions. Automation itself is off by default.
+Version 0.1.2 · 97 built-in rules · 11 enabled for discovery by default. These are **not** 97 automatic exclusions. Automation itself is off by default.
 
 首版内置 97 条规则，默认只启用 11 条进行识别。所有项目的自动排除开关初始均为关闭。
+
+The Rules page provides three one-click selections: **Recommended** restores the 11 defaults, **Enhanced** adds common dependency/build caches that are strong signals, and **Strongest** enables all 97 built-ins, including broad or ambiguous names. Selecting a preset never bypasses review: every Review rule still asks for confirmation before an exclusion.
+
+规则中心提供三个一键选择：**推荐**恢复默认的 11 条规则，**加强**加入较明确的常见依赖和构建缓存，**最强**启用全部 97 条内置规则（包括通用或含义较宽的目录名）。选择预设不会跳过复核：所有“手动”规则在排除前仍会请求确认。
 
 - **Default / 默认**: discovery is on. Only after opt-in can a qualifying new directory or safe repair be automatic. Existing matches are reviewed. 启用自动排除后，只有通过检查的新建缓存或同一身份的标记修复才可自动处理，已有目录须确认。
 - **Review / 手动**: off by default. Enabling a rule adds candidates, not automatic changes. Custom leaf names and `*` / `?` patterns are also manual. 启用只增加候选，不授予自动修改权限；自定义单层目录名和通配规则也始终需要确认。

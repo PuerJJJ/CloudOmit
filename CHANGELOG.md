@@ -1,5 +1,12 @@
 # Changelog · 更新记录
 
+## [0.1.2](https://github.com/PuerJJJ/CloudOmit/releases/tag/v0.1.2) — 2026-12-18
+
+- Clicking a stalled-transfer notification now activates CloudOmit and opens **Transfers**; stall detection also runs while the main window is closed. 点击传输停滞通知会激活 CloudOmit 并打开“实时传输”；主窗口关闭时仍会检测停滞。
+- Added one-click **Recommended**, **Enhanced**, and **Strongest** rule presets without bypassing confirmation rules. 新增规则“推荐 / 加强 / 最强”一键预设，不绕过需要确认的规则。
+- README now explains no-install alternatives and safe `.DS_Store` troubleshooting, and all preview screenshots use one solid white backdrop with a new Transfers screenshot. README 补充不安装替代方案与 `.DS_Store` 安全排查，所有预览截图统一为纯白背景并新增实时传输截图。
+- Added a preset-nesting unit test; all 70 XCTest cases pass in the current source checkout. 新增预设层级单元测试；当前源码 70 项 XCTest 全部通过。
+
 ## [0.1.1](https://github.com/PuerJJJ/CloudOmit/releases/tag/v0.1.1) — 2026-12-18
 
 - Added a blocking first-run safety notice with explicit acknowledgement. Before acceptance, no project watcher, discovery scan, or exclusion starts. 新增首次启动阻塞式安全提示与明确勾选；确认前不启动监控、发现扫描或排除。
