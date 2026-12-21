@@ -745,6 +745,26 @@ final class RulesTests: XCTestCase {
         )
     }
 
+    func testProtectedFilesDoNotPruneSiblingDirectoriesInWorkspace() throws {
+        let root = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        for index in 0..<12 {
+            let project = "工作区/项目-\(index)"
+            for name in [".env", ".test.icloud", ".placeholder", "data.pem"] {
+                try createFile("\(project)/\(name)", bytes: 2, under: root)
+            }
+            let package = "\(project)/.venv/lib/pkg"
+            try createFile("\(package)/a.py", bytes: 1, under: root)
+            try createFile("\(package)/__pycache__/.env", bytes: 8, under: root)
+            try createFile("\(package)/__pycache__/nested/a.pyc", bytes: 5, under: root)
+        }
+        let hits = try CacheScanner.scan(root: root, enabled: CacheRules.defaults, custom: [])
+        XCTAssertEqual(hits.count, 12)
+        XCTAssertTrue(hits.allSatisfy { $0.fileCount == 1 && $0.bytes == 5 })
+        let discovered = try CacheScanner.scanExistingExclusions(root: root, enabled: CacheRules.defaults) { _ in true }
+        XCTAssertEqual(discovered.hits, hits)
+    }
+
     func testScanAndMeasureObserveTaskCancellation() async throws {
         let root = try makeTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: root) }

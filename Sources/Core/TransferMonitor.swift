@@ -289,9 +289,13 @@ internal enum TransferReadingReducer {
                 selected[key] = normalized
             }
         }
-        return selected.values.sorted(by: sortsBefore).map { candidate in
+        return sortedUniqueReadings(selected.values.map { candidate in
             candidate.reading
-        }
+        })
+    }
+
+    static func sortedUniqueReadings(_ readings: [TransferReading]) -> [TransferReading] {
+        readings.sorted(by: sortsBefore)
     }
 
     private static func ranksHigher(
@@ -331,21 +335,21 @@ internal enum TransferReadingReducer {
     }
 
     private static func sortsBefore(
-        _ left: TransferReadingCandidate,
-        _ right: TransferReadingCandidate
+        _ left: TransferReading,
+        _ right: TransferReading
     ) -> Bool {
-        let leftRank = displayRank(left.reading.status)
-        let rightRank = displayRank(right.reading.status)
+        let leftRank = displayRank(left.status)
+        let rightRank = displayRank(right.status)
         if leftRank != rightRank {
             return leftRank < rightRank
         }
-        if (left.reading.url == nil) != (right.reading.url == nil) {
-            return left.reading.url == nil
+        if (left.url == nil) != (right.url == nil) {
+            return left.url == nil
         }
-        if left.reading.uploading != right.reading.uploading {
-            return left.reading.uploading
+        if left.uploading != right.uploading {
+            return left.uploading
         }
-        return left.reading.id < right.reading.id
+        return left.id < right.id
     }
 
     private static func displayRank(_ status: String) -> Int {
@@ -1007,17 +1011,17 @@ private final class ProgressLifecycle: @unchecked Sendable {
     }
 }
 
-private final class ProgressRelay: @unchecked Sendable {
+final class ProgressRelay: @unchecked Sendable {
     private let lock = NSLock()
     private let minimumInterval: TimeInterval
-    private let delivery: @Sendable (ProgressSnapshot) -> Void
+    private let delivery: @MainActor @Sendable (ProgressSnapshot) -> Void
     private var pendingSnapshot: ProgressSnapshot?
     private var deliveryScheduled = false
     private var lastDeliveryTime: TimeInterval = -Double.infinity
 
     init(
         minimumInterval: TimeInterval,
-        delivery: @escaping @Sendable (ProgressSnapshot) -> Void
+        delivery: @escaping @MainActor @Sendable (ProgressSnapshot) -> Void
     ) {
         self.minimumInterval = minimumInterval
         self.delivery = delivery
@@ -1025,20 +1029,24 @@ private final class ProgressRelay: @unchecked Sendable {
 
     func submit(_ snapshot: ProgressSnapshot) {
         lock.lock()
-        pendingSnapshot = snapshot
         if deliveryScheduled {
+            pendingSnapshot = snapshot
             lock.unlock()
             return
         }
+        pendingSnapshot = snapshot
+        deliveryScheduled = true
         let now = ProcessInfo.processInfo.systemUptime
         let delay = max(0, minimumInterval - (now - lastDeliveryTime))
-        deliveryScheduled = true
         lock.unlock()
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-            self?.deliverPending()
+            Task { @MainActor in
+                self?.deliverPending()
+            }
         }
     }
 
+    @MainActor
     private func deliverPending() {
         lock.lock()
         let snapshot = pendingSnapshot
@@ -1052,7 +1060,8 @@ private final class ProgressRelay: @unchecked Sendable {
     }
 }
 
-private struct MonitoringRow {
+private struct MonitoringRow: Equatable {
+    let identifier: String
     var key: TransferKey
     var completed: Int64
     var total: Int64
@@ -1070,6 +1079,7 @@ private struct MonitoringRow {
     var retireAt: TimeInterval?
 
     init(key: TransferKey, now: TimeInterval) {
+        self.identifier = TransferClassification.identifier(for: key)
         self.key = key
         self.completed = 0
         self.total = 0
@@ -1085,6 +1095,20 @@ private struct MonitoringRow {
         self.waiting = false
         self.observedErrorAt = nil
         self.retireAt = nil
+    }
+
+    var reading: TransferReading {
+        TransferReading(
+            id: identifier,
+            url: key.url,
+            uploading: key.uploading,
+            completed: completed,
+            total: total,
+            itemCount: itemCount,
+            bytesPerSecond: bytesPerSecond,
+            stalled: stalled,
+            status: status
+        )
     }
 }
 
@@ -1128,7 +1152,7 @@ public final class TransferMonitor: ObservableObject {
     private static let observedStaleInterval: TimeInterval = 45
     private static let staleSourceInterval: TimeInterval = 600
     private static let trackedRefreshInterval: TimeInterval = 5
-    private static let progressCoalescingInterval: TimeInterval = 0.08
+    private static let progressCoalescingInterval: TimeInterval = 0.25
 
     private let scanQueue = DispatchQueue(label: "io.github.puerjjj.CloudOmit.transfer-scan", qos: .utility)
     private let refreshQueue = DispatchQueue(label: "io.github.puerjjj.CloudOmit.transfer-refresh", qos: .utility)
@@ -1143,11 +1167,18 @@ public final class TransferMonitor: ObservableObject {
     private var pendingRoots: [URL] = []
     private var observedFingerprints: [String: ObservedFingerprint] = [:]
     private var progressEntries: [ObjectIdentifier: ProgressEntry] = [:]
-    private var rowStates: [TransferKey: MonitoringRow] = [:]
+    private var progressSourcesByKey: [TransferKey: Set<ObjectIdentifier>] = [:]
+    private var readingsDirty = false
+    private var rowStates: [TransferKey: MonitoringRow] = [:] {
+        didSet {
+            readingsDirty = true
+        }
+    }
     private var lastTrackedScanUptime: TimeInterval = 0
 
     public init(readings: [TransferReading] = []) {
         self.readings = readings
+        self.readingsDirty = !readings.isEmpty
     }
 
     public var readingChanges: AnyPublisher<[TransferReading], Never> {
@@ -1202,19 +1233,16 @@ public final class TransferMonitor: ObservableObject {
     }
 
     public func observe(_ urls: [URL]) {
-        let roots = TransferFileScanner.suppliedTargets(urls.filter { TransferFileScanner.allows($0, in: projects) })
-        let now = ProcessInfo.processInfo.systemUptime
-        lastTrackedScanUptime = now
-        guard !roots.isEmpty else {
-            pendingRoots = []
-            return
+        guard isRunning, !urls.isEmpty, pendingRoots.count < TransferFileScanner.maximumRoots else { return }
+        // Collect a bounded sample between timer ticks. Never start a metadata
+        // query per FSEvent, or recheck all tracked files for each change.
+        let limit = TransferFileScanner.maximumRoots
+        var seen = Set(pendingRoots.map(\.path))
+        for url in urls.reversed() {
+            if pendingRoots.count == limit { break }
+            guard seen.insert(url.path).inserted, TransferFileScanner.allows(url, in: projects) else { continue }
+            pendingRoots.append(url)
         }
-        hasMonitoringActivity = true
-        if scanInFlight {
-            pendingRoots = roots
-            return
-        }
-        scheduleScan(roots: roots)
     }
 
     public func stop() {
@@ -1226,6 +1254,7 @@ public final class TransferMonitor: ObservableObject {
         scanEpoch &+= 1
         scanInFlight = false
         pendingRoots = []
+        lastTrackedScanUptime = 0
         observedFingerprints.removeAll()
         refreshTimer?.cancel()
         refreshTimer = nil
@@ -1233,7 +1262,9 @@ public final class TransferMonitor: ObservableObject {
         for sourceID in sourceIDs {
             invalidateProgressEntry(sourceID)
         }
+        progressSourcesByKey.removeAll(keepingCapacity: true)
         rowStates.removeAll()
+        readingsDirty = false
         if clearPresentedReadings && !readings.isEmpty {
             readings = []
         }
@@ -1326,15 +1357,14 @@ public final class TransferMonitor: ObservableObject {
             now: now
         )
         progressEntries[sourceID] = entry
+        progressSourcesByKey[key, default: []].insert(sourceID)
         let weakMonitor = WeakReference(self)
         let relay = ProgressRelay(minimumInterval: Self.progressCoalescingInterval) { delivered in
-            Task { @MainActor in
-                weakMonitor.value?.receiveProgressSnapshot(
-                    delivered,
-                    sourceID: sourceID,
-                    generation: generation
-                )
-            }
+            weakMonitor.value?.receiveProgressSnapshot(
+                delivered,
+                sourceID: sourceID,
+                generation: generation
+            )
         }
         entry.relay = relay
         entry.observations = Self.makeProgressObservations(for: progress, relay: relay)
@@ -1355,9 +1385,6 @@ public final class TransferMonitor: ObservableObject {
         relay: ProgressRelay
     ) -> [NSKeyValueObservation] {
         [
-            progress.observe(\.fractionCompleted, options: [.new]) { [weak relay] observed, _ in
-                relay?.submit(ProgressSnapshot(progress: observed))
-            },
             progress.observe(\.completedUnitCount, options: [.new]) { [weak relay] observed, _ in
                 relay?.submit(ProgressSnapshot(progress: observed))
             },
@@ -1371,6 +1398,9 @@ public final class TransferMonitor: ObservableObject {
                 relay?.submit(ProgressSnapshot(progress: observed))
             },
             progress.observe(\.isPaused, options: [.new]) { [weak relay] observed, _ in
+                relay?.submit(ProgressSnapshot(progress: observed))
+            },
+            progress.observe(\.fractionCompleted, options: [.new]) { [weak relay] observed, _ in
                 relay?.submit(ProgressSnapshot(progress: observed))
             }
         ]
@@ -1435,8 +1465,12 @@ public final class TransferMonitor: ObservableObject {
     }
 
     private func renderProgressRow(for key: TransferKey, now: TimeInterval) {
+        guard let sourceIDs = progressSourcesByKey[key] else {
+            return
+        }
         var primary: ProgressEntry?
-        for entry in progressEntries.values where entry.key == key {
+        for sourceID in sourceIDs {
+            guard let entry = progressEntries[sourceID] else { continue }
             if let current = primary {
                 if isPreferred(entry, over: current) {
                     primary = entry
@@ -1449,7 +1483,8 @@ public final class TransferMonitor: ObservableObject {
             return
         }
         let snapshot = primary.snapshot
-        var row = rowStates[key] ?? MonitoringRow(key: key, now: now)
+        let existing = rowStates[key]
+        var row = existing ?? MonitoringRow(key: key, now: now)
         var total = max(0, snapshot.totalUnitCount)
         if total == 0,
            let fingerprint = row.observedFingerprint,
@@ -1462,7 +1497,6 @@ public final class TransferMonitor: ObservableObject {
             row.itemCount = itemCount
         }
         row.waiting = snapshot.isPaused
-        row.updatedAt = now
         row.lastMovementAt = primary.lastMovementAt
         let stalled = !snapshot.isPaused
             && primary.tracker.isStalled(at: now, stallInterval: Self.stallInterval)
@@ -1495,7 +1529,10 @@ public final class TransferMonitor: ObservableObject {
                 waiting: snapshot.isPaused
             )
         }
-        rowStates[key] = row
+        if existing == nil || row != existing {
+            row.updatedAt = now
+            rowStates[key] = row
+        }
     }
 
     private func isPreferred(_ candidate: ProgressEntry, over existing: ProgressEntry) -> Bool {
@@ -1550,15 +1587,11 @@ public final class TransferMonitor: ObservableObject {
     }
 
     private func hasProgressSources(for key: TransferKey) -> Bool {
-        progressEntries.values.contains { entry in
-            entry.key == key
-        }
+        progressSourcesByKey[key]?.isEmpty == false
     }
 
     private func detachAllProgressSources(for key: TransferKey) {
-        let sourceIDs = progressEntries.compactMap { entry in
-            entry.value.key == key ? entry.key : nil
-        }
+        let sourceIDs = Array(progressSourcesByKey[key] ?? [])
         for sourceID in sourceIDs {
             invalidateProgressEntry(sourceID)
         }
@@ -1569,6 +1602,14 @@ public final class TransferMonitor: ObservableObject {
         guard let entry = progressEntries.removeValue(forKey: sourceID) else {
             return nil
         }
+        if var sourceIDs = progressSourcesByKey[entry.key] {
+            sourceIDs.remove(sourceID)
+            if sourceIDs.isEmpty {
+                progressSourcesByKey.removeValue(forKey: entry.key)
+            } else {
+                progressSourcesByKey[entry.key] = sourceIDs
+            }
+        }
         for observation in entry.observations {
             observation.invalidate()
         }
@@ -1577,25 +1618,27 @@ public final class TransferMonitor: ObservableObject {
         return entry
     }
 
-    private func scheduleScan(roots: [URL]) {
-        let normalizedRoots = TransferFileScanner.suppliedTargets(roots)
-        guard !normalizedRoots.isEmpty || !trackedDirections().isEmpty else {
-            return
+    private func scheduleAutomaticScan(now: TimeInterval) {
+        guard !scanInFlight else { return }
+        let refreshTracked = now - lastTrackedScanUptime >= Self.trackedRefreshInterval
+        guard refreshTracked || !pendingRoots.isEmpty else { return }
+        var tracked = trackedDirections()
+        if refreshTracked {
+            lastTrackedScanUptime = now
+        } else {
+            let changedPaths = Set(pendingRoots.map(\.path))
+            tracked = tracked.filter { changedPaths.contains($0.key) }
         }
-        if scanInFlight {
-            if !normalizedRoots.isEmpty {
-                pendingRoots = normalizedRoots
-            }
-            return
-        }
+        guard !pendingRoots.isEmpty || !tracked.isEmpty else { return }
         scanInFlight = true
         let request = TransferScanRequest(
-            roots: normalizedRoots,
-            tracked: trackedDirections(),
+            roots: pendingRoots,
+            tracked: tracked,
             knownFingerprints: observedFingerprints,
             now: Date(),
             projects: projects
         )
+        pendingRoots.removeAll(keepingCapacity: true)
         let epoch = scanEpoch
         let weakMonitor = WeakReference(self)
         scanQueue.async {
@@ -1618,15 +1661,9 @@ public final class TransferMonitor: ObservableObject {
         }
         scanInFlight = false
         let now = ProcessInfo.processInfo.systemUptime
-        lastTrackedScanUptime = now
         applyScanResult(result, now: now)
         refreshRowsWithoutSources(now: now)
         publishReadings()
-        if !pendingRoots.isEmpty {
-            let nextRoots = pendingRoots
-            pendingRoots = []
-            scheduleScan(roots: nextRoots)
-        }
     }
 
     private func applyScanResult(_ result: TransferScanResult, now: TimeInterval) {
@@ -1812,14 +1849,11 @@ public final class TransferMonitor: ObservableObject {
     }
 
     private func refreshRowsWithoutSources(now: TimeInterval) {
-        let keysWithProgress = Set(progressEntries.values.map { entry in
-            entry.key
-        })
-        for key in keysWithProgress {
+        for key in progressSourcesByKey.keys {
             renderProgressRow(for: key, now: now)
         }
         for key in Array(rowStates.keys) {
-            guard !keysWithProgress.contains(key), var row = rowStates[key] else {
+            guard progressSourcesByKey[key] == nil, var row = rowStates[key] else {
                 continue
             }
             if let retireAt = row.retireAt, retireAt <= now {
@@ -1850,17 +1884,6 @@ public final class TransferMonitor: ObservableObject {
                 row.updatedAt = now
                 rowStates[key] = row
             }
-        }
-    }
-
-    private func scheduleAutomaticScan(now: TimeInterval) {
-        guard !scanInFlight else {
-            return
-        }
-        let tracked = trackedDirections()
-        if !tracked.isEmpty, now - lastTrackedScanUptime >= Self.trackedRefreshInterval {
-            lastTrackedScanUptime = now
-            scheduleScan(roots: [])
         }
     }
 
@@ -1897,25 +1920,18 @@ public final class TransferMonitor: ObservableObject {
     }
 
     private func publishReadings() {
-        let candidates = rowStates.values.map { row in
-            let key = row.key
-            let reading = TransferReading(
-                id: TransferClassification.identifier(for: key),
-                url: key.url,
-                uploading: key.uploading,
-                completed: row.completed,
-                total: row.total,
-                itemCount: row.itemCount,
-                bytesPerSecond: row.bytesPerSecond,
-                stalled: row.stalled,
-                status: row.status
-            )
-            return TransferReadingCandidate(reading: reading, updatedAt: row.updatedAt)
+        guard readingsDirty else {
+            return
         }
-        let nextReadings = TransferReadingReducer.deduplicate(candidates)
+        let nextReadings = TransferReadingReducer.sortedUniqueReadings(
+            rowStates.values.map { row in
+                row.reading
+            }
+        )
         if nextReadings != readings {
             readings = nextReadings
         }
+        readingsDirty = false
     }
 
     private static func isContained(_ url: URL, in root: URL) -> Bool {

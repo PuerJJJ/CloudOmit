@@ -492,6 +492,37 @@ final class SafetyTests: XCTestCase {
         XCTAssertTrue((try FileManager.default.attributesOfItem(atPath: project.target.path)[.type] as? FileAttributeType) == .typeDirectory)
     }
 
+    func testManualExclusionChecksLocalChildrenAndFinderMetadata() throws {
+        let project = try makeProject()
+        let identity = try CloudSafety.identity(project.target)
+        let finder = project.target.appendingPathComponent(".DS_Store")
+        let child = project.target.appendingPathComponent("local")
+        let file = child.appendingPathComponent("local.txt")
+        try writeText("finder", to: finder)
+        try writeText("data", to: file)
+        let metadata = CloudItemState(isUbiquitous: false, isExcludedFromSync: false, isShared: false)
+        setState(metadata, for: finder)
+        markExcluded(child)
+        func exclude(automatic: Bool = false) throws {
+            _ = try CloudSafety.change(root: project.root, target: project.target, identity: identity,
+                                       excluding: true, automatic: automatic, backup: .off)
+        }
+        XCTAssertThrowsError(try exclude(automatic: true))
+        mutateState(finder) { $0.isShared = true }
+        XCTAssertThrowsError(try exclude())
+        setState(metadata, for: finder)
+        setState(metadata, for: file)
+        XCTAssertThrowsError(try exclude())
+        markExcluded(child)
+        mutateState(file) { $0.hasUnresolvedConflicts = true }
+        XCTAssertThrowsError(try exclude())
+        markExcluded(child)
+        XCTAssertTrue(backend.writes.isEmpty)
+        try exclude()
+        XCTAssertEqual(backend.writes.count, 1)
+        XCTAssertEqual(try String(contentsOf: finder, encoding: .utf8), "finder")
+    }
+
     func testManualExcludeRejectsUnsafeTreeItems() throws {
         func freshTarget(_ name: String) throws -> (root: URL, target: URL, identity: String) {
             let project = try makeProject(named: name)

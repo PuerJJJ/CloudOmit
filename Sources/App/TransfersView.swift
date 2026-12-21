@@ -39,41 +39,30 @@ struct TransfersView: View {
         }
     }
 
-    private let readings: [TransferReading]
+    private let globalReadings: [TransferReading]
+    private let projectReadings: [TransferReading]
     @State private var projectMode: ProjectMode = .recent
     @State private var projectFilter: ProjectFilter = .all
 
     init(readings: [TransferReading]) {
-        self.readings = readings
-    }
-
-    private var uniqueReadings: [TransferReading] {
-        TransferViewReadingCollection.unique(readings)
-    }
-
-    private var globalReadings: [TransferReading] {
-        uniqueReadings.filter { reading in reading.url == nil }
-    }
-
-    private var projectReadings: [TransferReading] {
-        uniqueReadings.filter { reading in reading.url != nil }
+        let unique = TransferViewReadingCollection.unique(readings)
+        globalReadings = unique.filter { $0.url == nil }
+        projectReadings = unique.filter { $0.url != nil }
     }
 
     private var displayedProjectReadings: [TransferReading] {
-        let filteredReadings = projectReadings.filter { reading in
-            projectFilter.includes(TransferViewStateResolver.state(for: reading))
+        let filter = projectFilter
+        if projectMode == .recent {
+            guard filter != .all else { return projectReadings }
+            return projectReadings.filter { filter.includes(TransferViewStateResolver.state(for: $0)) }
         }
-        guard projectMode == .activity else {
-            return filteredReadings
+        // Preserve the original order within each priority and resolve each status once.
+        var groups: [Int: [TransferReading]] = [:]
+        for reading in projectReadings {
+            let state = TransferViewStateResolver.state(for: reading)
+            if filter.includes(state) { groups[state.activityPriority, default: []].append(reading) }
         }
-        return filteredReadings.enumerated().sorted { firstEntry, secondEntry in
-            let firstPriority = TransferViewStateResolver.state(for: firstEntry.element).activityPriority
-            let secondPriority = TransferViewStateResolver.state(for: secondEntry.element).activityPriority
-            if firstPriority == secondPriority {
-                return firstEntry.offset < secondEntry.offset
-            }
-            return firstPriority < secondPriority
-        }.map { entry in entry.element }
+        return groups.keys.sorted().flatMap { groups[$0] ?? [] }
     }
 
     var body: some View {
@@ -115,22 +104,28 @@ struct TransfersView: View {
                     compact: true
                 )
             } else {
-                VStack(spacing: 0) {
-                    ForEach(Array(globalReadings.enumerated()), id: \.offset) { entry in
-                        FileTransferRow(reading: entry.element)
-                            .padding(.vertical, 11)
-                        if entry.offset < globalReadings.count - 1 {
-                            Divider().padding(.leading, 32)
-                        }
+                transferRows(globalReadings)
+            }
+        }
+    }
+
+    private func transferRows(_ rows: [TransferReading]) -> some View {
+        let lastID = rows.last?.id
+        return LazyVStack(spacing: 0) {
+            ForEach(rows) { reading in
+                FileTransferRow(reading: reading)
+                    .padding(.vertical, 11)
+                    .overlay(alignment: .bottom) {
+                        if reading.id != lastID { Divider().padding(.leading, 32) }
                     }
-                }
             }
         }
     }
 
     private var projectSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            projectHeader
+        let visible = displayedProjectReadings
+        return VStack(alignment: .leading, spacing: 10) {
+            projectHeader(visibleCount: visible.count)
             if projectReadings.isEmpty {
                 TransferViewEmptyState(
                     symbol: "folder",
@@ -138,7 +133,7 @@ struct TransfersView: View {
                     message: tr("Transfers for local project files will appear here.", "本地项目文件的传输会显示在这里。"),
                     compact: false
                 )
-            } else if displayedProjectReadings.isEmpty {
+            } else if visible.isEmpty {
                 TransferViewEmptyState(
                     symbol: "line.3.horizontal.decrease.circle",
                     title: tr("No matching files", "没有符合条件的文件"),
@@ -148,20 +143,13 @@ struct TransfersView: View {
                     action: { projectFilter = .all }
                 )
             } else {
-                VStack(spacing: 0) {
-                    ForEach(Array(displayedProjectReadings.enumerated()), id: \.offset) { entry in
-                        FileTransferRow(reading: entry.element)
-                            .padding(.vertical, 11)
-                        if entry.offset < displayedProjectReadings.count - 1 {
-                            Divider().padding(.leading, 32)
-                        }
-                    }
-                }
+                transferRows(visible)
             }
         }
     }
 
-    @ViewBuilder private var projectHeader: some View {
+    @ViewBuilder private func projectHeader(visibleCount: Int) -> some View {
+        let projectTitle = self.projectTitle(visibleCount: visibleCount)
         if projectReadings.isEmpty {
             projectTitle
         } else {
@@ -179,8 +167,10 @@ struct TransfersView: View {
         }
     }
 
-    private var projectTitle: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+    private func projectTitle(visibleCount: Int) -> some View {
+        let total = projectReadings.count
+        let projectCountText = projectFilter == .all ? String(total) : "\(visibleCount)/\(total)"
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
             Label {
                 Text(tr("Project Files", "项目文件")).font(.title3.weight(.semibold))
             } icon: {
@@ -190,10 +180,6 @@ struct TransfersView: View {
                 Text(verbatim: projectCountText).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
         }
-    }
-
-    private var projectCountText: String {
-        projectFilter == .all ? "\(projectReadings.count)" : "\(displayedProjectReadings.count)/\(projectReadings.count)"
     }
 
     private var projectControls: some View {
@@ -236,7 +222,7 @@ struct TransferSummary: View {
     private let compact: Bool
 
     init(readings: [TransferReading], compact: Bool) {
-        self.readings = TransferViewReadingCollection.unique(readings).filter { reading in reading.url == nil }
+        self.readings = TransferViewReadingCollection.unique(readings.filter { reading in reading.url == nil })
         self.compact = compact
     }
 
@@ -329,17 +315,8 @@ struct FileTransferRow: View {
                     .layoutPriority(1)
                 Spacer(minLength: 6)
                 TransferViewStatusBadge(state: readout.state, direction: readout.direction, compact: true)
-                if let revealURL = readout.revealURL {
-                    Button {
-                        NSWorkspace.shared.activateFileViewerSelecting([revealURL])
-                    } label: {
-                        Image(systemName: "folder").imageScale(.medium)
-                    }
-                    .buttonStyle(.borderless)
-                    .controlSize(.small)
-                    .foregroundStyle(.secondary)
-                    .help(tr("Reveal in Finder", "在 Finder 中显示"))
-                    .accessibilityLabel(Text(tr("Reveal in Finder", "在 Finder 中显示")))
+                if let candidate = readout.revealCandidate {
+                    TransferRevealButton(url: candidate)
                 }
             }
 
@@ -398,6 +375,37 @@ struct FileTransferRow: View {
 private enum TransferViewDirection: Hashable {
     case upload
     case download
+}
+
+private struct TransferRevealButton: View {
+    let url: URL
+    @State private var exists = false
+
+    var body: some View {
+        Group {
+            if exists {
+                Button {
+                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                } label: {
+                    Image(systemName: "folder").imageScale(.medium)
+                }
+                .buttonStyle(.borderless)
+                .controlSize(.small)
+                .foregroundStyle(.secondary)
+                .help(tr("Reveal in Finder", "在 Finder 中显示"))
+                .accessibilityLabel(Text(tr("Reveal in Finder", "在 Finder 中显示")))
+            }
+        }
+        .task(id: url) {
+            exists = false
+            let path = url.path
+            let found = await Task.detached(priority: .utility) {
+                FileManager.default.fileExists(atPath: path)
+            }.value
+            guard !Task.isCancelled else { return }
+            exists = found
+        }
+    }
 }
 
 private enum TransferViewState: Equatable {
@@ -476,10 +484,15 @@ private enum TransferViewStateResolver {
 private enum TransferViewReadingCollection {
     static func unique(_ readings: [TransferReading]) -> [TransferReading] {
         var identifiers = Set<String>()
-        return readings.filter { reading in
-            guard !reading.id.isEmpty else { return true }
-            return identifiers.insert(reading.id).inserted
+        identifiers.reserveCapacity(readings.count)
+        var unique = readings.filter { $0.id.isEmpty || identifiers.insert($0.id).inserted }
+        // Preserve distinct anonymous readings when SwiftUI uses the reading ID as its row identity.
+        for index in unique.indices where unique[index].id.isEmpty {
+            var id = "anonymous:\(index)"
+            while !identifiers.insert(id).inserted { id.append("_") }
+            unique[index].id = id
         }
+        return unique
     }
 }
 
@@ -529,7 +542,7 @@ private struct TransferViewReadout {
     let bytesText: String
     let speedText: String
     let itemCountText: String?
-    let revealURL: URL?
+    let revealCandidate: URL?
 
     init(reading: TransferReading) {
         state = TransferViewStateResolver.state(for: reading)
@@ -563,16 +576,15 @@ private struct TransferViewReadout {
             }
             help = url.path.isEmpty ? url.absoluteString : url.path
             if url.isFileURL,
-               url.host == nil || url.host?.isEmpty == true || url.host?.lowercased() == "localhost",
-               FileManager.default.fileExists(atPath: url.path) {
-                revealURL = url
+               url.host == nil || url.host?.isEmpty == true || url.host?.lowercased() == "localhost" {
+                revealCandidate = url
             } else {
-                revealURL = nil
+                revealCandidate = nil
             }
         } else {
             name = reading.uploading ? tr("Upload batch", "上传批次") : tr("Download batch", "下载批次")
             help = name
-            revealURL = nil
+            revealCandidate = nil
         }
         displayName = name
         titleHelp = help
@@ -581,57 +593,93 @@ private struct TransferViewReadout {
 
 private struct TransferViewAggregate {
     let readings: [TransferReading]
+    let completedBytes: Int64
+    let totalBytes: Int64
+    let progressRatio: Double?
+    let bytesPerSecond: Double?
+    let itemCount: Int?
+    let state: TransferViewState
+    let direction: TransferViewDirection?
+
+    init(readings: [TransferReading]) {
+        self.readings = readings
+        var completed: Int64 = 0
+        var total: Int64 = 0
+        var speedTotal: Double = 0
+        var hasSpeed = false
+        var itemTotal = 0
+        var hasItems = false
+        var hasError = false
+        var hasStalled = false
+        var hasActive = false
+        var hasWaiting = false
+        var hasActiveUpload = false
+        var hasActiveDownload = false
+        var allCompleted = !readings.isEmpty
+
+        for reading in readings {
+            completed += min(Int64.max - completed, max(0, reading.completed))
+            total += min(Int64.max - total, max(0, reading.total))
+            let readingState = TransferViewStateResolver.state(for: reading)
+            if readingState != .completed {
+                allCompleted = false
+            }
+            switch readingState {
+            case .error:
+                hasError = true
+            case .stalled:
+                hasStalled = true
+            case .active:
+                hasActive = true
+                if reading.uploading {
+                    hasActiveUpload = true
+                } else {
+                    hasActiveDownload = true
+                }
+            case .waiting:
+                hasWaiting = true
+            case .completed, .indeterminate:
+                break
+            }
+            if readingState != .completed, readingState != .error, readingState != .stalled,
+               let speed = reading.bytesPerSecond, speed.isFinite, speed > 0 {
+                speedTotal += speed
+                hasSpeed = true
+            }
+            if let count = reading.itemCount {
+                itemTotal += min(Int.max - itemTotal, max(0, count))
+                hasItems = true
+            }
+        }
+
+        self.completedBytes = completed
+        self.totalBytes = total
+        self.progressRatio = TransferViewFormatting.progressRatio(completed: completed, total: total)
+        self.bytesPerSecond = hasSpeed ? speedTotal : nil
+        self.itemCount = hasItems ? itemTotal : nil
+        if readings.isEmpty {
+            self.state = .indeterminate
+        } else if hasError {
+            self.state = .error
+        } else if hasStalled {
+            self.state = .stalled
+        } else if hasActive {
+            self.state = .active
+        } else if hasWaiting {
+            self.state = .waiting
+        } else if allCompleted {
+            self.state = .completed
+        } else {
+            self.state = .indeterminate
+        }
+        if hasActiveUpload != hasActiveDownload {
+            self.direction = hasActiveUpload ? .upload : .download
+        } else {
+            self.direction = nil
+        }
+    }
 
     var isEmpty: Bool { readings.isEmpty }
-
-    var completedBytes: Int64 {
-        readings.reduce(Int64(0)) { partial, reading in partial + min(Int64.max - partial, max(0, reading.completed)) }
-    }
-
-    var totalBytes: Int64 {
-        readings.reduce(Int64(0)) { partial, reading in partial + min(Int64.max - partial, max(0, reading.total)) }
-    }
-
-    var progressRatio: Double? {
-        TransferViewFormatting.progressRatio(completed: completedBytes, total: totalBytes)
-    }
-
-    var bytesPerSecond: Double? {
-        let speeds = readings.compactMap { reading -> Double? in
-            let state = TransferViewStateResolver.state(for: reading)
-            guard state != .completed, state != .error, state != .stalled,
-                  let speed = reading.bytesPerSecond, speed.isFinite, speed > 0 else { return nil }
-            return speed
-        }
-        guard !speeds.isEmpty else { return nil }
-        return speeds.reduce(0) { partial, speed in partial + speed }
-    }
-
-    var itemCount: Int? {
-        let counts = readings.compactMap { reading in reading.itemCount }
-        guard !counts.isEmpty else { return nil }
-        return counts.reduce(0) { partial, count in partial + min(Int.max - partial, max(0, count)) }
-    }
-
-    var state: TransferViewState {
-        guard !readings.isEmpty else { return .indeterminate }
-        let states = readings.map { reading in TransferViewStateResolver.state(for: reading) }
-        if states.contains(.error) { return .error }
-        if states.contains(.stalled) { return .stalled }
-        if states.contains(.active) { return .active }
-        if states.contains(.waiting) { return .waiting }
-        if states.allSatisfy({ state in state == .completed }) { return .completed }
-        return .indeterminate
-    }
-
-    var direction: TransferViewDirection? {
-        let directions = Set(readings.compactMap { reading -> TransferViewDirection? in
-            guard TransferViewStateResolver.state(for: reading) == .active else { return nil }
-            return reading.uploading ? .upload : .download
-        })
-        guard directions.count == 1 else { return nil }
-        return directions.first
-    }
 
     var bytesText: String {
         TransferViewFormatting.bytesProgress(completed: completedBytes, total: totalBytes)

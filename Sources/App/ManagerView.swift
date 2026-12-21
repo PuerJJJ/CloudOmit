@@ -76,8 +76,8 @@ struct ManagerView: View {
                     Rectangle().fill(Color.primary.opacity(0.10)).frame(height: 1).padding(.vertical, 8)
                 }
                 Button {
-                    workspace.folderScope = nil
-                    workspace.page = page
+                    if workspace.folderScope != nil { workspace.folderScope = nil }
+                    if workspace.page != page { workspace.page = page }
                 } label: {
                     HStack(spacing: 9) {
                         Image(systemName: page.symbol)
@@ -197,11 +197,26 @@ struct ManagerView: View {
                 }
                 .padding(.horizontal, 22)
                 .padding(.bottom, 10)
-                RulesView(enabled: Binding(get: { selected.rules }, set: { rules in
-                    workspace.updateProject(selected.id) { $0.rules = rules }
-                }), custom: Binding(get: { selected.custom }, set: { patterns in
-                    workspace.updateProject(selected.id) { $0.custom = patterns }
-                }))
+                RulesView(
+                    enabled: Binding(get: { selected.rules }, set: { rules in
+                        workspace.updateProject(selected.id) { $0.rules = rules }
+                    }),
+                    custom: Binding(get: { selected.custom }, set: { patterns in
+                        workspace.updateProject(selected.id) { $0.custom = patterns }
+                    }),
+                    specifiedFolders: selected.specifiedFolders ?? [],
+                    chooseFolder: { workspace.chooseSpecifiedFolder(projectID: selected.id) },
+                    addFolder: { path in
+                        workspace.addSpecifiedFolder(URL(fileURLWithPath: path, isDirectory: true), projectID: selected.id)
+                    },
+                    removeFolder: { key in
+                        workspace.removeSpecifiedFolder(key, projectID: selected.id)
+                    },
+                    reviewFolders: {
+                        workspace.folderScope = selected.id
+                        workspace.page = .exclusions
+                    }
+                )
                 .disabled(workspace.locked || workspace.safetyConsentPending)
                 .id(selected.id)
             }

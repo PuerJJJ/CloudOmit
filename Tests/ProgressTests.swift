@@ -336,6 +336,7 @@ final class ProgressTests: XCTestCase {
 
         let reversedReduced = TransferReadingReducer.deduplicate(candidates.reversed())
         XCTAssertEqual(reduced.map { reading in reading.id }, reversedReduced.map { reading in reading.id })
+        XCTAssertEqual(TransferReadingReducer.sortedUniqueReadings(Array(reduced.reversed())), reduced)
     }
 
     func testFileDeduplicationUsesCanonicalStableIdentifiers() {
@@ -619,5 +620,38 @@ final class ProgressTests: XCTestCase {
         XCTAssertEqual(finished.itemCount, 8)
         XCTAssertTrue(finished.isUploading)
         XCTAssertNil(TransferMenuSummary(readings: []))
+    }
+
+    func testProgressRelayCoalescesSnapshotsAndDeliversOnMain() async {
+        final class Box: @unchecked Sendable {
+            var received: [ProgressSnapshot] = []
+            var deliveredOnMain = false
+            var relay: ProgressRelay?
+        }
+        let box = Box()
+        let delivered = expectation(description: "coalesced snapshot delivered")
+        await MainActor.run {
+            let first = Progress.discreteProgress(totalUnitCount: 100)
+            first.completedUnitCount = 10
+            let second = Progress.discreteProgress(totalUnitCount: 100)
+            second.completedUnitCount = 70
+            let relay = ProgressRelay(minimumInterval: 0.2) { snapshot in
+                box.deliveredOnMain = Thread.isMainThread
+                box.received.append(snapshot)
+                delivered.fulfill()
+            }
+            box.relay = relay
+            relay.submit(ProgressSnapshot(progress: first))
+            relay.submit(ProgressSnapshot(progress: second))
+        }
+        await fulfillment(of: [delivered], timeout: 2)
+        let result = await MainActor.run { () -> ([ProgressSnapshot], Bool) in
+            let output = (box.received, box.deliveredOnMain)
+            box.relay = nil
+            return output
+        }
+        XCTAssertTrue(result.1)
+        XCTAssertEqual(result.0.count, 1)
+        XCTAssertEqual(result.0.first?.completedUnitCount, 70)
     }
 }

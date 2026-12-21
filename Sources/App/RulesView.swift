@@ -6,6 +6,11 @@ import SwiftUI
 struct RulesView: View {
     @Binding var enabled: Set<String>
     @Binding var custom: [String]
+    let specifiedFolders: Set<String>
+    let chooseFolder: () -> Void
+    let addFolder: (String) -> Void
+    let removeFolder: (String) -> Void
+    let reviewFolders: () -> Void
 
     @State private var searchText = ""
     @State private var draftPattern = ""
@@ -18,21 +23,42 @@ struct RulesView: View {
         var id: String { family }
     }
 
+    private struct DisplaySnapshot {
+        let isSearching: Bool
+        let visibleCustomPatterns: [String]
+        let visibleSpecifiedFolders: [String]
+        let familyGroups: [FamilyGroup]
+        let enabledBuiltInCount: Int
+    }
+
+    private struct PresetOption: Identifiable {
+        let preset: CacheRulePreset
+        let rules: Set<String>
+        var id: String { preset.rawValue }
+    }
+
+    private static let presetOptions: [PresetOption] =
+        CacheRulePreset.allCases.map { PresetOption(preset: $0, rules: CacheRules.preset($0)) }
+
     var body: some View {
+        let snapshot = makeSnapshot()
         VStack(spacing: 0) {
-            header
+            header(enabledBuiltInCount: snapshot.enabledBuiltInCount)
             Divider()
             presetBar
             searchBar
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    if visibleRules.isEmpty && visibleCustomPatterns.isEmpty {
-                        emptyState
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    if snapshot.familyGroups.isEmpty && snapshot.visibleCustomPatterns.isEmpty && snapshot.visibleSpecifiedFolders.isEmpty {
+                        emptyState(isSearching: snapshot.isSearching)
                     }
-                    if !visibleCustomPatterns.isEmpty {
-                        customPatternsCard
+                    if !snapshot.visibleSpecifiedFolders.isEmpty {
+                        specifiedFoldersCard(snapshot.visibleSpecifiedFolders)
                     }
-                    ForEach(familyGroups) { group in
+                    if !snapshot.visibleCustomPatterns.isEmpty {
+                        customPatternsCard(snapshot.visibleCustomPatterns)
+                    }
+                    ForEach(snapshot.familyGroups) { group in
                         familyCard(group)
                     }
                 }
@@ -47,6 +73,9 @@ struct RulesView: View {
         }
         .background(Color.clear)
         .frame(minWidth: 420, idealWidth: 660, maxWidth: .infinity, minHeight: 320, idealHeight: 490, maxHeight: .infinity)
+        .onChange(of: specifiedFolders) { previous, current in
+            if current.count > previous.count { searchText = "" }
+        }
     }
 
     private var normalizedSearchText: String {
@@ -57,43 +86,52 @@ struct RulesView: View {
         draftPattern.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private var visibleRules: [CacheRule] {
+    private func makeSnapshot() -> DisplaySnapshot {
         let query = normalizedSearchText
-        guard !query.isEmpty else { return CacheRules.all }
-        return CacheRules.all.filter { rule in
-            rule.pattern.localizedCaseInsensitiveContains(query)
-                || rule.family.localizedCaseInsensitiveContains(query)
-                || rule.id.localizedCaseInsensitiveContains(query)
+        let rules: [CacheRule]
+        let customPatterns: [String]
+        let specified: [String]
+        if query.isEmpty {
+            rules = CacheRules.all
+            customPatterns = custom
+            specified = specifiedFolders.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        } else {
+            rules = CacheRules.all.filter { rule in
+                rule.pattern.localizedCaseInsensitiveContains(query)
+                    || rule.family.localizedCaseInsensitiveContains(query)
+                    || rule.id.localizedCaseInsensitiveContains(query)
+            }
+            customPatterns = custom.filter { $0.localizedCaseInsensitiveContains(query) }
+            specified = specifiedFolders.filter { key in
+                ("/" + key).localizedCaseInsensitiveContains(query)
+            }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         }
-    }
 
-    private var visibleCustomPatterns: [String] {
-        let query = normalizedSearchText
-        guard !query.isEmpty else { return custom }
-        return custom.filter { $0.localizedCaseInsensitiveContains(query) }
-    }
-
-    private var familyGroups: [FamilyGroup] {
         var order: [String] = []
         var buckets: [String: [CacheRule]] = [:]
-        for rule in visibleRules {
+        order.reserveCapacity(16)
+        for rule in rules {
             if buckets[rule.family] == nil {
                 order.append(rule.family)
             }
             buckets[rule.family, default: []].append(rule)
         }
-        return order.map { family in
+        let groups = order.map { family in
             FamilyGroup(family: family, rules: buckets[family] ?? [])
         }
-    }
-
-    private var enabledBuiltInCount: Int {
-        CacheRules.all.reduce(0) { count, rule in
+        let enabledCount = CacheRules.all.reduce(0) { count, rule in
             count + (enabled.contains(rule.id) ? 1 : 0)
         }
+        return DisplaySnapshot(
+            isSearching: !query.isEmpty,
+            visibleCustomPatterns: customPatterns,
+            visibleSpecifiedFolders: specified,
+            familyGroups: groups,
+            enabledBuiltInCount: enabledCount
+        )
     }
 
-    private var header: some View {
+    private func header(enabledBuiltInCount: Int) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: "checkmark.shield.fill")
                 .font(.system(size: 24, weight: .medium))
@@ -116,10 +154,16 @@ struct RulesView: View {
                         .background(Color.accentColor.opacity(0.12), in: Capsule())
                         .fixedSize()
                 }
-                Text(tr("Rules detect folders. Existing matches, custom rules and items marked “Confirm first” always require review.", "规则用于识别目录。已有缓存、自定义规则和标记“先确认”的项目，都需要你确认后才会排除。"))
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Text(tr("Review existing matches and specified folders before excluding them.", "已有目录和指定目录仅做预览，请到「排除管理」确认排除。"))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    Button(tr("Review in Local folders", "前往排除管理"), action: reviewFolders)
+                        .controlSize(.small)
+                        .fixedSize()
+                }
             }
         }
         .padding(.horizontal, 18)
@@ -132,11 +176,11 @@ struct RulesView: View {
             Label(tr("Quick presets", "一键选择"), systemImage: "bolt.fill")
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(.secondary)
-            ForEach(CacheRulePreset.allCases) { preset in
-                presetButton(preset)
+            ForEach(Self.presetOptions) { option in
+                presetButton(option.preset, rules: option.rules)
             }
             Spacer(minLength: 8)
-            if !CacheRulePreset.allCases.contains(where: { enabled == CacheRules.preset($0) }) {
+            if !Self.presetOptions.contains(where: { enabled == $0.rules }) {
                 Text(tr("Custom selection", "自定义选择"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -147,8 +191,7 @@ struct RulesView: View {
         .padding(.bottom, 2)
     }
 
-    private func presetButton(_ preset: CacheRulePreset) -> some View {
-        let rules = CacheRules.preset(preset)
+    private func presetButton(_ preset: CacheRulePreset, rules: Set<String>) -> some View {
         let active = enabled == rules
         return Button {
             enabled = rules
@@ -218,7 +261,7 @@ struct RulesView: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.secondary)
-                TextField(tr("Search rules or ecosystems", "搜索规则或生态"), text: $searchText)
+                TextField(tr("Search paths, rules or ecosystems", "搜索路径、规则或生态"), text: $searchText)
                     .textFieldStyle(.plain)
                     .focused($isSearchFocused)
                     .accessibilityLabel(Text(tr("Search rules", "搜索规则")))
@@ -249,22 +292,22 @@ struct RulesView: View {
         .padding(.vertical, 8)
     }
 
-    private var emptyState: some View {
+    private func emptyState(isSearching: Bool) -> some View {
         ContentUnavailableView {
             Label(
-                normalizedSearchText.isEmpty
+                !isSearching
                     ? tr("No rules available", "暂无可用规则")
                     : tr("No matching rules", "没有匹配的规则"),
                 systemImage: "magnifyingglass"
             )
         } description: {
             Text(
-                normalizedSearchText.isEmpty
+                !isSearching
                     ? tr("Built-in and custom rules will appear here.", "内置规则和自定义规则会显示在这里。")
                     : tr("Try another pattern or ecosystem name.", "请尝试其他规则关键词或生态名称。")
             )
         } actions: {
-            if !normalizedSearchText.isEmpty {
+            if isSearching {
                 Button(tr("Clear search", "清除搜索")) {
                     searchText = ""
                 }
@@ -275,7 +318,35 @@ struct RulesView: View {
         .padding(.vertical, 24)
     }
 
-    private var customPatternsCard: some View {
+    private func specifiedFoldersCard(_ visibleSpecifiedFolders: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(tr("Specified folders", "指定目录"), systemImage: "folder")
+                .font(.headline)
+            Text(tr("Paths are relative to this project. Removing a rule leaves existing exclusions in place.", "路径相对于当前项目。移除识别规则后，已排除的目录仍需在「排除管理」中手动恢复同步。"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            ForEach(visibleSpecifiedFolders, id: \.self) { key in
+                Divider()
+                HStack(spacing: 10) {
+                    Text("/" + key)
+                        .font(.system(size: 13, weight: .medium, design: .monospaced))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help("/" + key)
+                    Spacer(minLength: 8)
+                    Button(tr("Remove rule", "移除规则")) { removeFolder(key) }
+                        .controlSize(.small)
+                        .accessibilityLabel(Text(tr("Remove rule for ", "移除识别规则 ") + "/" + key))
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .rulesCardSurface()
+    }
+
+    private func customPatternsCard(_ visibleCustomPatterns: [String]) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: "tag.fill")
@@ -423,10 +494,10 @@ struct RulesView: View {
             HStack(spacing: 8) {
                 Image(systemName: "plus.circle.fill")
                     .foregroundColor(.accentColor)
-                Text(tr("Custom pattern", "自定义规则"))
+                Text(tr("Add rule", "添加规则"))
                     .font(.subheadline.weight(.medium))
                     .fixedSize()
-                TextField(tr("Folder pattern, e.g. tool-cache-*", "目录名通配符，例如 tool-cache-*"), text: $draftPattern)
+                TextField(tr("Absolute folder path or pattern", "粘贴完整目录路径或输入目录名模式"), text: $draftPattern)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit {
                         if !normalizedDraftPattern.isEmpty {
@@ -444,6 +515,7 @@ struct RulesView: View {
                 .buttonStyle(.borderedProminent)
                 .tint(.accentColor)
                 .disabled(normalizedDraftPattern.isEmpty)
+                Button(tr("Choose folder…", "选择文件夹…"), action: chooseFolder)
             }
             if let validationMessage {
                 Label(validationMessage, systemImage: "exclamationmark.triangle.fill")
@@ -452,7 +524,7 @@ struct RulesView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel(Text(tr("Invalid pattern", "规则无效") + ": " + validationMessage))
             } else {
-                Text(tr("One folder name. Use * or ? for wildcards. Confirmation is always required.", "填写单层目录名，可使用 * 或 ?。自定义目录始终需要确认。"))
+                Text(tr("An absolute path selects one folder in this project. A name or pattern such as tool-cache-* matches at any depth.", "完整路径仅指定当前项目内的一个目录。目录名或通配符（如 tool-cache-*）匹配项目内的所有层级。"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -528,6 +600,12 @@ struct RulesView: View {
 
     private func addCustomPattern() {
         let pattern = normalizedDraftPattern
+        if pattern.hasPrefix("/") {
+            addFolder(pattern)
+            draftPattern = ""
+            validationMessage = nil
+            return
+        }
         if let error = customPatternError(for: pattern) {
             validationMessage = error
             return
@@ -551,7 +629,7 @@ struct RulesView: View {
             return tr("Keep patterns to 64 characters or fewer.", "规则不能超过 64 个字符。")
         }
         if pattern.rangeOfCharacter(from: CharacterSet(charactersIn: "/\\:")) != nil {
-            return tr("Use a leaf folder name only; path separators are not allowed.", "仅填写目录名，不能包含路径分隔符。")
+            return tr("Use a single folder name or an absolute path starting with /.", "请输入单层目录名，或粘贴以 / 开头的完整路径。")
         }
         if pattern.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) {
             return tr("Remove control characters from the pattern.", "请移除规则中的控制字符。")

@@ -8,7 +8,8 @@ import SwiftUI
         guard let destination = ProcessInfo.processInfo.environment["CLOUDOMIT_PREVIEW"] else { exit(2) }
         let folder = URL(fileURLWithPath: destination, isDirectory: true)
         UserDefaults.standard.set("combined", forKey: "menuMetric")
-        let sample = Project(url: URL(fileURLWithPath: "/Examples/Studio", isDirectory: true), id: "sample")
+        var sample = Project(url: URL(fileURLWithPath: "/Examples/Studio", isDirectory: true), id: "sample")
+        sample.specifiedFolders = ["Lab/SourceArchive"]
         let demo = Workspace(discoveryEnabled: false)
         demo.library.projects = [sample]
         demo.projectID = sample.id
@@ -18,8 +19,19 @@ import SwiftUI
             .sample(project: sample, path: "Web/node_modules", count: 12491, size: 297642941, excluded: true),
             .sample(project: sample, path: "Mobile/DerivedData", count: 3100, size: 1931890938, excluded: true),
             .sample(project: sample, path: "Tools/__pycache__", count: 65, size: 192811, excluded: true),
-            .sample(project: sample, path: "Lab/.pytest_cache", count: 17, size: 397545, excluded: false)
+            .sample(project: sample, path: "Lab/.pytest_cache", count: 17, size: 397545, excluded: false),
+            .sample(project: sample, path: "Services/web/node_modules", count: 4200, size: 122764122, excluded: false),
+            .sample(project: sample, path: "Lab/SourceArchive", count: 312, size: 214532288, excluded: false, rule: "/Lab/SourceArchive")
         ]
+        for path in ["Lab/.pytest_cache", "Lab/SourceArchive"] {
+            demo.library.recordFailure(
+                project: sample,
+                url: sample.url.appendingPathComponent(path, isDirectory: true),
+                excluding: true,
+                message: tr("Contains a cloud-only placeholder that is not downloaded: ", "包含尚未下载到本机的云端占位项目：") + "/Examples/Studio/\(path)/.placeholder",
+                preflight: true
+            )
+        }
         let monitor = TransferMonitor(readings: [
             TransferReading(id: "drive", url: nil, uploading: true, completed: 183447201, total: 254109127, itemCount: 162, bytesPerSecond: 2215000, stalled: false, status: "active"),
             TransferReading(id: "note", url: sample.url.appendingPathComponent("Concept.pdf"), uploading: true, completed: 8200000, total: 10000000, itemCount: nil, bytesPerSecond: 1940000, stalled: false, status: "active"),
@@ -35,6 +47,13 @@ import SwiftUI
                     demo.page = page
                     try await Task.sleep(for: .milliseconds(550))
                     try capture(window, in: folder, label: page.rawValue)
+                }
+                if ProcessInfo.processInfo.environment["CLOUDOMIT_PREVIEW_NARROW"] == "1" {
+                    demo.page = .exclusions
+                    window.setContentSize(NSSize(width: 860, height: 600))
+                    try await Task.sleep(for: .milliseconds(550))
+                    try capture(window, in: folder, label: "exclusions-narrow")
+                    window.setContentSize(NSSize(width: 1010, height: 660))
                 }
                 demo.page = .rules
                 try await Task.sleep(for: .milliseconds(400))

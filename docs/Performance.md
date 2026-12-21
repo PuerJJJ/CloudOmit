@@ -60,10 +60,38 @@ For comparison, the 0.1.0 run on this machine measured `10,658.779 ms` for the f
 
 作为对比，0.1.0 在同一台机器上的完整扫描为 `10,658.779 ms`，增量扫描为 `52.462 ms`；0.1.1 改为本地元数据遍历后分别降到 `1,606.989 ms` 和 `7.024 ms`。另一次只读发现采样在本机三个活跃 iCloud 位置上检查了 `115,732` 个目录项，用时 `11.868 s`，找到 `8` 个已排除缓存目录。这些均是单次热缓存采样，不保证所有目录或网络条件都一致。
 
+## Current unreleased sample / 当前未发布分支采样
+
+On 2026-12-21, the same synthetic workload and release compiler mode above were used on the same local machine. The earlier optimization checkpoint compared the pre-optimization checkout with the then-current optimized source once each. A separate later paired repeated warm comparison then ran the previous comparison source and the final source seven times each with the same synthetic harness. Fixture creation, compilation and cleanup times are excluded. The final source still passed 76/76 XCTest cases, and no tagged release is implied.
+
+2026-12-21 在同一台本地机器、相同合成测试数据和优化编译模式下，本轮先对优化前源码与当时的优化后源码各采样一次；随后另做一次配对重复热缓存对比，用同一合成测试程序分别运行前一轮对比源码与最终源码各 7 次。生成数据、编译和清理时间不计入表内；最终源码仍通过 76 项 XCTest，且不代表已发布标签。
+
+Earlier single-sample checkpoint / 较早的单次采样检查点：
+
+| Revision / 版本 | Full scan / 完整扫描 | Incremental scan / 增量扫描 |
+| --- | ---: | ---: |
+| Before this optimization pass / 本轮优化前 | 1,129.266 ms | 5.741 ms |
+| Earlier optimized checkpoint / 较早优化检查点 | 552.067 ms | 2.520 ms |
+
+Both runs returned the same expected hit and file counts, and `cleanup_verified=true`. This earlier 552.067 ms / 2.520 ms checkpoint was a pair of single warm samples from separate processes, not repeated-run statistics or a memory-retention guarantee.
+
+两次运行均返回预期的命中数与文件数，并报告 `cleanup_verified=true`。较早的 552.067 ms / 2.520 ms 检查点是两个独立进程各一次的热缓存样本，并非重复运行统计，也不构成内存占用保证。
+
+### Paired repeated warm comparison / 配对重复热缓存对比
+
+| Source / 源码 | Full scan samples (ms) / 完整扫描样本 | Full median / 完整扫描中位数 | Incremental median / 增量扫描中位数 |
+| --- | --- | ---: | ---: |
+| Previous comparison source / 前一轮对比源码 | 725.974, 434.479, 446.628, 444.723, 499.150, 486.668, 458.358 | 446.628 ms | 1.814 ms |
+| Final source / 最终源码 | 447.487, 406.740, 405.259, 428.150, 400.987, 398.645, 409.488 | 406.740 ms | 1.733 ms |
+
+Each condition used 7 repeated warm runs on the same synthetic harness, which performs the same count, uniqueness, containment, scope and cleanup assertions described above. Two final default single-run measurements varied: `590.323 ms` / `2.813 ms` and `454.877 ms` / `2.056 ms` (full / incremental). Repeats are warm, and the spread illustrates single-run variability. These are observed samples from a single machine, not a statistical guarantee, a tagged release, or a memory-retention claim.
+
+两种条件均在同一合成测试程序上重复运行 7 次热缓存样本，该程序仍执行上述数量、唯一性、路径约束、范围与清理断言。最终源码两次默认单次运行的完整/增量结果为 `590.323 ms` / `2.813 ms` 和 `454.877 ms` / `2.056 ms`；重复运行均为热缓存，两次差异也说明单次值会有波动。这些都只是单台机器上的观测样本，不是统计意义上的保证，不代表已发布标签，也不构成内存占用保证。
+
 ## Limits / 测试局限
 
-- This is one sequential sample on one machine, not a statistical performance guarantee. Filesystem metadata was already warm from fixture creation and the full scan preceded the incremental scan.
-- 这是单台机器上的一次顺序采样，不是统计意义上的性能保证；测试数据刚创建，且完整扫描先于增量扫描，文件系统元数据处于热状态。
+- These are observed samples on one machine, not a statistical performance guarantee or a tagged release result. The earlier checkpoint is one sequential sample per revision; the paired comparison is seven warm runs per condition. Filesystem metadata was already warm from fixture creation, and the full scan preceded the incremental scan.
+- 这些只是单台机器上的观测样本，不是统计意义上的性能保证，也不代表已发布标签；较早检查点是每个版本一次顺序采样，配对对比是每种条件 7 次热缓存运行。测试数据刚创建，且完整扫描先于增量扫描，文件系统元数据处于热状态。
 - The incremental comparison measures `under:` subtree pruning only. `CacheScanner.scan` is stateless, so this does not measure a persistent index, change journal, or incremental re-scan after edits.
 - 增量对比只衡量 `under:` 的子树裁剪。`CacheScanner.scan` 是无状态扫描，因此没有衡量持久化索引、变更日志或编辑后的增量重扫。
 - The 100,000 files are 1 logical byte each in a regular directory tree. Real caches contain larger files, deep package trees, symlinks, aliases, cloud placeholders, permission failures, and concurrent changes; those conditions and allocated disk usage are not represented here.

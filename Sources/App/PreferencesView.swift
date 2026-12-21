@@ -1,5 +1,6 @@
 import AppKit
 import CloudOmitCore
+import Combine
 import FinderSync
 import ServiceManagement
 import SwiftUI
@@ -217,10 +218,7 @@ private struct GeneralPreferencesSection: View {
 
 private struct BackupPreferencesSection: View {
     @Binding var backup: BackupMode
-
-    private var backupFolderExists: Bool {
-        FileManager.default.fileExists(atPath: BackupStore.directory.path)
-    }
+    @State private var backupFolderExists = false
 
     private var displayedBackupPath: String {
         #if DEBUG
@@ -284,6 +282,19 @@ private struct BackupPreferencesSection: View {
                 "备份可能包含文件夹名称和路径。请妥善保管此文件夹，并为重要工作保留独立备份。"
             ))
         }
+        .onAppear {
+            refreshBackupFolderState()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshBackupFolderState()
+        }
+    }
+
+    private func refreshBackupFolderState() {
+        let exists = FileManager.default.fileExists(atPath: BackupStore.directory.path)
+        if exists != backupFolderExists {
+            backupFolderExists = exists
+        }
     }
 
     private func title(for mode: BackupMode) -> String {
@@ -319,7 +330,11 @@ private struct BackupPreferencesSection: View {
 
     private func openBackupFolder() {
         let folder = BackupStore.directory
-        guard FileManager.default.fileExists(atPath: folder.path) else { return }
+        let exists = FileManager.default.fileExists(atPath: folder.path)
+        if exists != backupFolderExists {
+            backupFolderExists = exists
+        }
+        guard exists else { return }
         NSWorkspace.shared.open(folder)
     }
 }
@@ -357,6 +372,7 @@ private struct LoginItemPreferencesSection: View {
     }
 
     var body: some View {
+        let status = statusPresentation
         Section {
             Toggle(isOn: registrationBinding) {
                 Label(tr("Open at Login", "登录时打开"), systemImage: "power")
@@ -366,9 +382,9 @@ private struct LoginItemPreferencesSection: View {
 
             LabeledContent {
                 PreferenceStatusLabel(
-                    title: statusPresentation.title,
-                    symbol: statusPresentation.symbol,
-                    color: statusPresentation.color
+                    title: status.title,
+                    symbol: status.symbol,
+                    color: status.color
                 )
             } label: {
                 Label(tr("Login Item Status", "登录项状态"), systemImage: "checklist")
@@ -427,6 +443,12 @@ private struct LoginItemPreferencesSection: View {
                 "Launching at login starts CloudOmit in the menu bar; it does not enable automatic exclusion. Changes take effect at the next login.",
                 "登录时启动会在菜单栏中打开 CloudOmit，但不会启用自动排除。更改将在下次登录时生效。"
             ))
+        }
+        .onAppear {
+            _ = refreshLoginItemStatus()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshLoginItemStatus()
         }
     }
 
@@ -531,6 +553,11 @@ private struct NotificationPreferencesSection: View {
                 "CloudOmit asks macOS for notification permission only when you turn this on. Permission can be changed later in System Settings.",
                 "仅当你开启此选项时，CloudOmit 才会向 macOS 请求通知权限。之后可随时在系统设置中更改。"
             ))
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if authorizationStatus != nil {
+                refreshAuthorizationStatus()
+            }
         }
         .alert(
             tr("Notifications Are Disabled", "通知已被禁用"),
@@ -692,10 +719,19 @@ private struct FinderExtensionPreferencesSection: View {
                 "在访达扩展中启用 CloudOmit 后即可使用访达操作。访达扩展为尽力提供的集成方式；不可用时请使用主应用。"
             ))
         }
+        .onAppear {
+            refreshStatus()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshStatus()
+        }
     }
 
     private func refreshStatus() {
-        extensionEnabled = FIFinderSyncController.isExtensionEnabled
+        let enabled = FIFinderSyncController.isExtensionEnabled
+        if enabled != extensionEnabled {
+            extensionEnabled = enabled
+        }
     }
 }
 

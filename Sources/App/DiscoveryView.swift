@@ -47,27 +47,105 @@ struct DetectedLocationButtons: View {
     }
 }
 
+private struct DiscoveryExclusionSummary {
+    let visible: [DiscoveredExclusion]
+    let totalBytes: Int64
+    let totalFiles: Int
+}
+
+private struct DiscoveryExclusionsList: View, Equatable {
+    let items: [DiscoveredExclusion]
+    let totalBytes: Int64
+    let totalFiles: Int
+
+    var body: some View {
+        let preview = Array(items.prefix(4))
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: "internaldrive.fill")
+                .foregroundStyle(.orange)
+            Text(tr(
+                "\(items.count) already excluded · \(totalFiles.formatted()) files · \(sizeLabel(totalBytes))",
+                "已发现 \(items.count) 个已排除目录 · \(totalFiles.formatted()) 个文件 · \(sizeLabel(totalBytes))"
+            ))
+            .font(.callout.weight(.medium))
+        }
+        VStack(spacing: 8) {
+            ForEach(preview) { item in
+                exclusionRow(item)
+            }
+        }
+        if items.count > 4 {
+            Text(tr(
+                "And \(items.count - 4) more excluded cache folders.",
+                "另有 \(items.count - 4) 个已排除缓存目录。"
+            ))
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+        Text(tr(
+            "These folders were already marked excluded in macOS. To review or restore one, add its parent project under Projects.",
+            "这些目录在 macOS 中已被标记为排除。如需复核或恢复，请在“项目管理”中添加其上级项目。"
+        ))
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func exclusionRow(_ item: DiscoveredExclusion) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "folder.fill")
+                .foregroundStyle(.orange)
+                .frame(width: 20)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.url.lastPathComponent)
+                    .font(.callout.weight(.medium))
+                    .lineLimit(1)
+                Text(item.url.deletingLastPathComponent().path)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            Spacer(minLength: 8)
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(sizeLabel(item.bytes))
+                    .font(.caption.monospacedDigit())
+                Text(tr("\(item.fileCount.formatted()) files", "\(item.fileCount.formatted()) 个文件"))
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            Button {
+                NSWorkspace.shared.activateFileViewerSelecting([item.url])
+            } label: {
+                Image(systemName: "magnifyingglass")
+            }
+            .buttonStyle(.borderless)
+            .help(tr("Reveal in Finder", "在访达中显示"))
+            .accessibilityLabel(Text(tr("Reveal in Finder", "在访达中显示")))
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+    }
+}
+
 struct DiscoveryPanel: View {
     @ObservedObject var workspace: Workspace
 
-    private var visibleExclusions: [DiscoveredExclusion] {
-        let rowPaths = Set(workspace.rows.map { $0.url.standardizedFileURL.path })
-        return workspace.discoveredExclusions.filter { !rowPaths.contains($0.url.standardizedFileURL.path) }
-    }
-
-    private var totalBytes: Int64 {
-        visibleExclusions.reduce(Int64(0)) { partial, item in
-            partial + min(Int64.max - partial, max(0, item.bytes))
+    private func exclusionSummary() -> DiscoveryExclusionSummary {
+        var visible: [DiscoveredExclusion] = []
+        var totalBytes: Int64 = 0
+        var totalFiles = 0
+        for item in workspace.discoveredExclusions where !workspace.trackedPaths.contains(item.id) {
+            visible.append(item)
+            totalBytes += min(Int64.max - totalBytes, max(0, item.bytes))
+            totalFiles += min(Int.max - totalFiles, max(0, item.fileCount))
         }
-    }
-
-    private var totalFiles: Int {
-        visibleExclusions.reduce(0) { partial, item in
-            partial + min(Int.max - partial, max(0, item.fileCount))
-        }
+        return DiscoveryExclusionSummary(visible: visible, totalBytes: totalBytes, totalFiles: totalFiles)
     }
 
     var body: some View {
+        let summary = exclusionSummary()
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center, spacing: 8) {
                 Label(tr("Detected iCloud locations", "已自动识别 iCloud 同步位置"), systemImage: "icloud.fill")
@@ -124,7 +202,7 @@ struct DiscoveryPanel: View {
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
-            } else if visibleExclusions.isEmpty {
+            } else if summary.visible.isEmpty {
                 HStack(spacing: 8) {
                     Image(systemName: "checkmark.circle")
                         .foregroundStyle(.secondary)
@@ -133,35 +211,11 @@ struct DiscoveryPanel: View {
                         .foregroundStyle(.secondary)
                 }
             } else {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Image(systemName: "internaldrive.fill")
-                        .foregroundStyle(.orange)
-                    Text(tr(
-                        "\(visibleExclusions.count) already excluded · \(totalFiles.formatted()) files · \(sizeLabel(totalBytes))",
-                        "已发现 \(visibleExclusions.count) 个已排除目录 · \(totalFiles.formatted()) 个文件 · \(sizeLabel(totalBytes))"
-                    ))
-                    .font(.callout.weight(.medium))
-                }
-                VStack(spacing: 8) {
-                    ForEach(visibleExclusions.prefix(4)) { item in
-                        exclusionRow(item)
-                    }
-                }
-                if visibleExclusions.count > 4 {
-                    Text(tr(
-                        "And \(visibleExclusions.count - 4) more excluded cache folders.",
-                        "另有 \(visibleExclusions.count - 4) 个已排除缓存目录。"
-                    ))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                }
-                Text(tr(
-                    "These folders were already marked excluded in macOS. To review or restore one, add its parent project under Projects.",
-                    "这些目录在 macOS 中已被标记为排除。如需复核或恢复，请在“项目管理”中添加其上级项目。"
-                ))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+                DiscoveryExclusionsList(
+                    items: summary.visible,
+                    totalBytes: summary.totalBytes,
+                    totalFiles: summary.totalFiles
+                )
             }
 
             if workspace.discoveryIsIncomplete && !workspace.discoveryBusy {
@@ -210,42 +264,5 @@ struct DiscoveryPanel: View {
         .buttonStyle(.plain)
         .disabled(workspace.locked || workspace.busy)
         .help(tr("Choose a project inside this iCloud location.", "选择此 iCloud 位置内的一个项目。"))
-    }
-
-    private func exclusionRow(_ item: DiscoveredExclusion) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: "folder.fill")
-                .foregroundStyle(.orange)
-                .frame(width: 20)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.url.lastPathComponent)
-                    .font(.callout.weight(.medium))
-                    .lineLimit(1)
-                Text(item.url.deletingLastPathComponent().path)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(sizeLabel(item.bytes))
-                    .font(.caption.monospacedDigit())
-                Text(tr("\(item.fileCount.formatted()) files", "\(item.fileCount.formatted()) 个文件"))
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
-            Button {
-                NSWorkspace.shared.activateFileViewerSelecting([item.url])
-            } label: {
-                Image(systemName: "magnifyingglass")
-            }
-            .buttonStyle(.borderless)
-            .help(tr("Reveal in Finder", "在访达中显示"))
-            .accessibilityLabel(Text(tr("Reveal in Finder", "在访达中显示")))
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
     }
 }

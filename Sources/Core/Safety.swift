@@ -973,7 +973,7 @@ struct CloudSafetyEngine {
                 guard metadata.st_nlink == 1 else {
                     throw CloudSafetyError.hardLinkNotAllowed(childURL)
                 }
-                try validateCloudState(childURL, mode: mode)
+                try validateCloudState(childURL, mode: mode, finderMetadata: name == ".DS_Store")
                 entries.append(TreeEntry(relativePath: relativePath, metadata: metadata, linkTarget: nil))
             case S_IFLNK:
                 let rawTarget: String
@@ -1006,7 +1006,7 @@ struct CloudSafetyEngine {
         }
     }
 
-    func validateCloudState(_ url: URL, mode: TreeValidationMode) throws {
+    func validateCloudState(_ url: URL, mode: TreeValidationMode, finderMetadata: Bool = false) throws {
         if mode == .structureOnly {
             return
         }
@@ -1016,6 +1016,16 @@ struct CloudSafetyEngine {
         }
         if state.hasUnresolvedConflicts == true {
             throw CloudSafetyError.unresolvedConflict(url)
+        }
+        // The target must be active. Its descendants can already be local-only.
+        // Keep checking every entry and both snapshots, even inside a local subtree.
+        if mode == .manualExclude, state.isUbiquitous == false,
+           state.isExcludedFromSync == true || (finderMetadata && state.isExcludedFromSync == false && state.isShared == false) {
+            guard state.downloadingStatus != .notDownloaded, state.downloadingStatus != .other,
+                  state.isDownloading != true, state.isUploading != true else {
+                throw CloudSafetyError.cloudStateUnclear(url)
+            }
+            return
         }
         if (mode == .automaticExclude || mode == .manualExclude) && state.isShared != false {
             throw CloudSafetyError.cloudStateUnclear(url)

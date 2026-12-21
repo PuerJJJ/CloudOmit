@@ -1,5 +1,6 @@
 import AppKit
 import CloudOmitCore
+import Combine
 import FinderSync
 import SwiftUI
 import UserNotifications
@@ -175,8 +176,8 @@ import UserNotifications
             presentConsentWindow()
             return
         }
-        workspace.folderScope = nil
-        workspace.page = destination
+        if workspace.folderScope != nil { workspace.folderScope = nil }
+        if workspace.page != destination { workspace.page = destination }
         open()
     }
 
@@ -237,7 +238,7 @@ func theme(_ option: String) -> ColorScheme? {
     option == "dark" ? .dark : (option == "light" ? .light : nil)
 }
 
-private enum MenuBarSymbol {
+private enum MenuBarSymbol: Equatable {
     case pendingConsent, issue, paused, uploading, downloading, bothDirections, uploadedComplete, completed, waiting, idle
 
     var symbol: String {
@@ -329,20 +330,161 @@ private enum MenuBarSymbol {
     }
 }
 
-struct StatusLabel: View {
-    @ObservedObject var workspace: Workspace
-    @ObservedObject var monitor: TransferMonitor
+private struct StatusLabelPresentation: Equatable {
+    var symbol: MenuBarSymbol
+    var text: String?
+}
+
+@MainActor private final class StatusLabelModel: ObservableObject {
+    @Published private(set) var presentation: StatusLabelPresentation
+
+    private static let minimumUpdateInterval: TimeInterval = 1
+
+    private let workspace: Workspace
+    private let monitor: TransferMonitor
+    private var storedMetric: String
+    private var previewMetric: String?
+    private var lastPublishTime: TimeInterval
+    private var pendingPresentation: StatusLabelPresentation?
+    private var flushTask: Task<Void, Never>?
+    private var refreshScheduled = false
+    private var cancellables: Set<AnyCancellable> = []
+
+    init(workspace: Workspace, monitor: TransferMonitor, previewMetric: String?) {
+        let metric = UserDefaults.standard.string(forKey: "menuMetric") ?? "combined"
+        self.workspace = workspace
+        self.monitor = monitor
+        self.storedMetric = metric
+        self.previewMetric = previewMetric
+        self.presentation = Self.makePresentation(
+            workspace: workspace,
+            monitor: monitor,
+            metric: previewMetric ?? metric
+        )
+        self.lastPublishTime = ProcessInfo.processInfo.systemUptime
+        observe()
+    }
+
+    func update(previewMetric: String?, metric: String) {
+        guard previewMetric != self.previewMetric || metric != storedMetric else { return }
+        self.previewMetric = previewMetric
+        self.storedMetric = metric
+        refresh(immediate: true)
+    }
+
+    private func observe() {
+        workspace.$safetyConsentPending
+            .map { _ in () }
+            .merge(with: workspace.$problem.map { _ in () })
+            .merge(with: workspace.$library.map(\.paused).removeDuplicates().map { _ in () })
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.scheduleRefresh() }
+            }
+            .store(in: &cancellables)
+        monitor.$readings
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.scheduleRefresh() }
+            }
+            .store(in: &cancellables)
+    }
+
+    private func scheduleRefresh() {
+        guard !refreshScheduled else { return }
+        refreshScheduled = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.refreshScheduled = false
+            self.refresh(immediate: false)
+        }
+    }
+
+    private func refresh(immediate: Bool) {
+        let metric = previewMetric ?? storedMetric
+        submit(Self.makePresentation(workspace: workspace, monitor: monitor, metric: metric), immediate: immediate)
+    }
+
+    private static func makePresentation(
+        workspace: Workspace,
+        monitor: TransferMonitor,
+        metric: String
+    ) -> StatusLabelPresentation {
+        let symbol = MenuBarPresentation.symbol(workspace: workspace, monitor: monitor)
+        let text = workspace.safetyConsentPending
+            ? nil
+            : MenuBarPresentation.text(metric: metric, summary: TransferMenuSummary(readings: monitor.readings))
+        return StatusLabelPresentation(symbol: symbol, text: text)
+    }
+
+    private func submit(_ next: StatusLabelPresentation, immediate: Bool) {
+        guard next != presentation else {
+            pendingPresentation = nil
+            cancelFlush()
+            return
+        }
+        if immediate || next.symbol != presentation.symbol {
+            publish(next)
+            return
+        }
+        let elapsed = ProcessInfo.processInfo.systemUptime - lastPublishTime
+        if elapsed >= Self.minimumUpdateInterval {
+            publish(next)
+            return
+        }
+        pendingPresentation = next
+        guard flushTask == nil else { return }
+        let delay = max(0, Self.minimumUpdateInterval - elapsed)
+        let nanoseconds = UInt64(delay * 1_000_000_000)
+        flushTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: nanoseconds)
+            guard !Task.isCancelled else { return }
+            self?.flushPending()
+        }
+    }
+
+    private func publish(_ next: StatusLabelPresentation) {
+        cancelFlush()
+        pendingPresentation = nil
+        lastPublishTime = ProcessInfo.processInfo.systemUptime
+        if next != presentation {
+            presentation = next
+        }
+    }
+
+    private func flushPending() {
+        flushTask = nil
+        guard let next = pendingPresentation else { return }
+        pendingPresentation = nil
+        guard next != presentation else { return }
+        presentation = next
+        lastPublishTime = ProcessInfo.processInfo.systemUptime
+    }
+
+    private func cancelFlush() {
+        flushTask?.cancel()
+        flushTask = nil
+    }
+}
+
+@MainActor struct StatusLabel: View {
+    @StateObject private var model: StatusLabelModel
     var previewMetric: String? = nil
     @AppStorage("menuMetric") private var metric = "combined"
 
+    init(workspace: Workspace, monitor: TransferMonitor, previewMetric: String? = nil) {
+        self.previewMetric = previewMetric
+        _model = StateObject(wrappedValue: StatusLabelModel(
+            workspace: workspace,
+            monitor: monitor,
+            previewMetric: previewMetric
+        ))
+    }
+
     var body: some View {
-        let presentation = MenuBarPresentation.symbol(workspace: workspace, monitor: monitor)
-        let summary = TransferMenuSummary(readings: monitor.readings)
-        let metricText = workspace.safetyConsentPending ? nil : MenuBarPresentation.text(metric: previewMetric ?? metric, summary: summary)
+        let presentation = model.presentation
         HStack(spacing: 4) {
-            Image(systemName: presentation.symbol)
+            Image(systemName: presentation.symbol.symbol)
                 .font(.system(size: 12.5, weight: .medium))
-            if let metricText {
+            if let metricText = presentation.text {
                 Text(metricText)
                     .font(.system(size: 10.5, weight: .medium))
                     .monospacedDigit()
@@ -350,11 +492,14 @@ struct StatusLabel: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilityText(presentation: presentation, metricText: metricText))
+        .accessibilityLabel(accessibilityText(presentation: presentation.symbol, metricText: presentation.text))
         .help(tr(
             "CloudOmit · ↑ upload, ↓ download · percentage · batch items (not remaining). A quiet menu bar does not prove sync is complete.",
             "CloudOmit · ↑ 上传，↓ 下载 · 百分比 · 批次总项数（不是剩余数量）。菜单栏没有变化不代表同步已经完成。"
         ))
+        .onAppear { model.update(previewMetric: previewMetric, metric: metric) }
+        .onChange(of: metric) { _, newValue in model.update(previewMetric: previewMetric, metric: newValue) }
+        .onChange(of: previewMetric) { _, newValue in model.update(previewMetric: newValue, metric: metric) }
     }
 
     private func accessibilityText(presentation: MenuBarSymbol, metricText: String?) -> String {
@@ -376,14 +521,39 @@ struct StatusLabel: View {
 }
 
 struct MenuPanel: View {
-    @ObservedObject var workspace: Workspace
-    @ObservedObject var monitor: TransferMonitor
+    let workspace: Workspace
+    let monitor: TransferMonitor
     @AppStorage("language") private var language = "system"
     @AppStorage("appearance") private var appearance = "system"
+    @State private var isVisible = false
+
+    init(workspace: Workspace, monitor: TransferMonitor) {
+        self.workspace = workspace
+        self.monitor = monitor
+    }
+
+    var body: some View {
+        ZStack {
+            if isVisible {
+                MenuPanelContent(workspace: workspace, monitor: monitor)
+                    .id(language)
+            }
+        }
+        .padding(17)
+        .frame(width: 350)
+        .preferredColorScheme(theme(appearance))
+        .onAppear { isVisible = true }
+        .onDisappear { isVisible = false }
+    }
+}
+
+@MainActor private struct MenuPanelContent: View {
+    @ObservedObject var workspace: Workspace
+    @ObservedObject var monitor: TransferMonitor
 
     private func show(_ page: SectionID) {
-        workspace.folderScope = nil
-        workspace.page = page
+        if workspace.folderScope != nil { workspace.folderScope = nil }
+        if workspace.page != page { workspace.page = page }
         if NSApp.keyWindow?.level != .normal { NSApp.keyWindow?.orderOut(nil) }
         workspace.showWindow?()
     }
@@ -396,10 +566,6 @@ struct MenuPanel: View {
                 standardContent
             }
         }
-        .padding(17)
-        .frame(width: 350)
-        .preferredColorScheme(theme(appearance))
-        .id(language)
     }
 
     private var consentContent: some View {
