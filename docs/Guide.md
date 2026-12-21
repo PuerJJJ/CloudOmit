@@ -989,6 +989,20 @@ newest 300 entries; legacy failure migration replays that history once and
 cannot revive entries already rotated out. In the tagged v0.1.2 release,
 failures appear only in Activity and there is no Failed view.
 
+### Why does Review show the same number of folders as Failed?
+
+They are different views of the same folders, not two copies of stale records.
+**Review** is the current sync state: an active candidate that still needs
+confirmation. **Failed** is the latest per-folder operation or preflight result.
+An active candidate blocked because its tree still contains an undownloaded
+placeholder can therefore appear in both tabs. Check the reason and confirm
+that the path exists. Once the cause is fixed, the next successful check clears
+the failure. A successful project scan prunes ordinary failure records whose
+targets definitely no longer exist; existing or unreadable targets are retained,
+and a configured specified folder that disappears may still be reported as a
+preflight failure. The “How long are failed items and Activity kept?”
+answer above lists removal rules.
+
 ### What should I do about placeholders, `.DS_Store`, or permission errors?
 
 For placeholders or "not fully materialized" failures, download the folder in

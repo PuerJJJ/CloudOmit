@@ -10,9 +10,11 @@ what becomes eligible for automatic handling.
 
 - Use macOS 14 or later, Xcode, and XcodeGen 2.41.0 or later. The deployment
   target and Swift 5 settings live in [`project.yml`](project.yml).
-- Read [`SECURITY.md`](SECURITY.md), [`docs/Guide.md`](docs/Guide.md), and
-  [`docs/Architecture.md`](docs/Architecture.md) before changing safety,
-  automation, backups, or persistence.
+- Read [`SECURITY.md`](SECURITY.md), [`docs/Guide.md`](docs/Guide.md),
+  [`docs/Architecture.md`](docs/Architecture.md), and the current
+  [`docs/HANDOFF.md`](docs/HANDOFF.md) before changing safety, automation,
+  backups, or persistence. Update the handoff when release state, verification
+  evidence, known limitations, or the local handoff procedure changes.
 - Report suspected vulnerabilities privately as described in `SECURITY.md`.
   Do not open a public issue containing exploit details or real user data.
 

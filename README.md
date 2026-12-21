@@ -382,7 +382,7 @@ open CloudOmit.xcodeproj
 
 The v0.2.0 local source test suite contains 77 XCTest methods and all pass, extending the earlier suites with specified folders, excluded-parent coverage, persisted/legacy-migrated failures, preflight, and pruning failures for missing targets. Tests and packaging verification cover archive format, checksums, signatures, universal architectures and script checks; see [validation limits](docs/Validation.md) and [offline reproduction](docs/Validation.md#reproduce-offline-checks--复现离线检查). The historical v0.1.2 validation reported 70 passing tests plus a real disposable-iCloud exclusion/rejoin check, an FSEvents automation harness run and read-only discovery over 115,732 directory entries; those results were not verified on another iCloud device or Intel hardware.
 
-[User guide](docs/Guide.md) · [Validation & release commands](docs/Validation.md) · [Performance](docs/Performance.md) · [Architecture](docs/Architecture.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
+[User guide](docs/Guide.md) · [Validation & release commands](docs/Validation.md) · [Performance](docs/Performance.md) · [Architecture](docs/Architecture.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [Engineering handoff](docs/HANDOFF.md)
 
 ## References
 

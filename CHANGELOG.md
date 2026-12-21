@@ -1,5 +1,9 @@
 # Changelog · 更新记录
 
+## Unreleased
+
+- Documentation only: added [Engineering handoff](docs/HANDOFF.md), recorded v0.2.0 release asset checks, and added the FAQ explaining why Review and Failed can contain the same active folders. 仅文档更新：新增工程交接，补充 v0.2.0 发布产物校验记录，并说明「待确认」和「处理失败」为何可能包含同一批活跃目录。 No application binary changed. 不改变应用二进制。
+
 ## [0.2.0](https://github.com/PuerJJJ/CloudOmit/releases/tag/v0.2.0) — 2026-12-21
 
 - Added manual-only **Specified folders**: preview explicit project-relative subfolders on Rules, confirm whole-folder exclusion separately in Local folders, and keep protected content blocked during preflight. Specified folders never run automatically, and removing a rule does not restore existing exclusions. 新增仅手动处理的“指定目录”：在规则页预览显式项目内相对子目录，到「排除管理」单独确认整目录排除，预检继续阻止受保护内容；指定目录不参与自动处理，移除规则不会恢复已有排除。

@@ -382,7 +382,7 @@ open CloudOmit.xcodeproj
 
 v0.2.0 的本地源码测试包含 77 项 XCTest，全部通过，在既有套件基础上增加了指定目录、已排除父目录覆盖嵌套缓存、失败记录持久化与旧记录迁移、预检和已删除目标失败清理。测试以及打包验证覆盖安装包格式、校验和、签名、双架构和脚本检查，详见[实测范围](docs/Validation.md)与[打包验证](docs/Validation.md#reproduce-offline-checks--复现离线检查)。历史 v0.1.2 发布验证记录了 70 项测试通过，以及真实临时 iCloud 目录排除/重新加入检查、FSEvents 自动化和 115,732 个目录项的只读发现；这些结果未在另一台 iCloud 设备或 Intel 硬件上验证。
 
-[中文指南](docs/Guide.zh-CN.md) · [实测范围](docs/Validation.md) · [性能](docs/Performance.md) · [架构说明](docs/Architecture.md) · [贡献指南](CONTRIBUTING.md) · [安全报告](SECURITY.md) · [更新记录](CHANGELOG.md)
+[中文指南](docs/Guide.zh-CN.md) · [实测范围](docs/Validation.md) · [性能](docs/Performance.md) · [架构说明](docs/Architecture.md) · [贡献指南](CONTRIBUTING.md) · [安全报告](SECURITY.md) · [更新记录](CHANGELOG.md) · [工程交接](docs/HANDOFF.md)
 
 ## 调研参考
 
