@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 public struct Project: Identifiable, Codable, Equatable, Sendable {
@@ -127,6 +128,21 @@ public struct Library: Codable, Sendable {
 
     public mutating func clearFailures(projectID: String) {
         folderFailures = folderFailures.filter { $0.value.projectID != projectID }
+    }
+
+    /// Drop failure diagnostics whose target is definitely gone. Any other
+    /// lstat error keeps the record because an unreadable path is not proof
+    /// that the user removed it.
+    @discardableResult
+    public mutating func pruneMissingFailures(for projectID: String? = nil) -> Int {
+        let before = folderFailures.count
+        folderFailures = folderFailures.filter { path, failure in
+            if let projectID, failure.projectID != projectID { return true }
+            var info = stat()
+            if lstat(path, &info) == 0 { return true }
+            return errno != ENOENT && errno != ENOTDIR
+        }
+        return before - folderFailures.count
     }
 
     public mutating func removeSpecifiedFolder(_ key: String, from projectID: String) {

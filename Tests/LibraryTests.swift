@@ -136,4 +136,31 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(missing.issues, 1)
         XCTAssertTrue(backend.writes.isEmpty)
     }
+    func testMissingFailureRecordsArePrunedOnlyForDefinitelyMissingTargets() throws {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Caches", isDirectory: true)
+            .appendingPathComponent("CloudOmitFailurePrune-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let existing = home.appendingPathComponent("still-here", isDirectory: true)
+        let removed = home.appendingPathComponent("removed", isDirectory: true)
+        try FileManager.default.createDirectory(at: existing, withIntermediateDirectories: true)
+        var project = Project(url: home, id: try CloudSafety.identity(home))
+        var library = Library()
+        library.projects = [project]
+        library.recordFailure(project: project, url: existing, excluding: true, message: "still failing")
+        library.recordFailure(project: project, url: removed, excluding: true, message: "gone")
+        project.specifiedFolders = ["gone"]
+        library.projects = [project]
+        library.recordFailure(project: project, url: removed, excluding: true, message: "gone specified")
+        XCTAssertEqual(library.pruneMissingFailures(for: project.id), 1)
+        XCTAssertNotNil(library.folderFailures[existing.path])
+        XCTAssertNil(library.folderFailures[removed.path])
+        XCTAssertEqual(library.folderFailures.count, 1)
+        XCTAssertEqual(library.pruneMissingFailures(for: "another-project"), 0)
+        XCTAssertNotNil(library.folderFailures[existing.path])
+        XCTAssertEqual(try Library.load(from: home.appendingPathComponent("state.json")).folderFailures.count, 0)
+        try library.save(to: existing.appendingPathComponent("state.json"))
+        XCTAssertEqual(try Library.load(from: existing.appendingPathComponent("state.json")).folderFailures.count, 1)
+    }
+
 }

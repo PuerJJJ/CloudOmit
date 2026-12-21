@@ -199,7 +199,10 @@ and takes precedence over repair/re-exclusion while `Library.json` is retained.
   the recheck passes.
 - A failure clears when the folder operation succeeds, when the folder is found
   already in the requested state, or when its specified rule/project is
-  removed. Clearing Activity does not clear folder failures or backups. The
+  removed. A successful project scan also prunes failure targets that are
+  definitely missing (`lstat` reports `ENOENT`/`ENOTDIR`), while existing or
+  unreadable targets retain their diagnostics. Clearing Activity does not clear
+  folder failures or backups. The
   Activity log keeps at most the 300 newest entries; failure records are
   persisted separately and survive log rotation.
 

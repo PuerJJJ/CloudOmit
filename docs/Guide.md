@@ -2,8 +2,7 @@
 
 English | [简体中文](Guide.zh-CN.md)
 
-**Applies to:** the current source checkout on macOS 14 or later (still
-versioned 0.1.2 locally); **latest tagged release:** v0.1.2<br>
+**Version:** CloudOmit 0.2.0 · macOS 14 or later<br>
 **License:** MIT<br>
 **Project and releases:** [GitHub releases](https://github.com/PuerJJJ/CloudOmit/releases)
 
@@ -12,14 +11,10 @@ folders in iCloud Drive or iCloud-synced Desktop and Documents locations from
 iCloud synchronization. This guide explains the safety model, everyday
 workflow, recovery limits, and common problems.
 
-> **Current source vs tagged release:** This guide describes the current source
-> checkout, which contains behavior added after the v0.1.2 tag. Items marked
-> **Current source**—specified whole-folder targets, multi-select batch actions
-> and list filters, and persistent per-folder failure/preflight records with
-> retry—are verified in source and tests, not in the tagged v0.1.2 download.
-> Install, checksum, signing, and 0.1.2 details below describe that release; a
-> downloaded 0.1.2 build may show fewer controls. Rely on the controls it
-> actually shows.
+> **Version 0.2.0:** This guide covers the released v0.2.0 app, including
+> manually specified whole-folder targets, multi-select batch actions and list
+> filters, and persistent per-folder failure/preflight records with retry.
+> Historical notes identify behavior that was not yet present in v0.1.2.
 
 > **Before you begin:** exclusion is a cloud-state change. Excluding a folder
 > may remove its cloud copy and the copy available on other devices. A later
@@ -80,7 +75,7 @@ recover content that another device removed.
 
 ## 2. Install and verify the app
 
-CloudOmit 0.1.2 is distributed as a universal build for Apple silicon and
+CloudOmit 0.2.0 is distributed as a universal build for Apple silicon and
 Intel Macs in DMG and ZIP form. Obtain it only from the project's release page.
 
 The release is **ad hoc signed and not notarized by Apple**. macOS may therefore
@@ -162,7 +157,7 @@ the window.
 | **Overview** | Current status, totals, detected iCloud locations, existing exclusions found read-only, and items needing attention. |
 | **Transfers** | Observed transfer activity and progress. |
 | **Projects** | Registered project roots and each project's automatic-exclusion switch. |
-| **Local folders** | Review, excluded, exception, and failed folders, with status counts for the current project scope, filters, multi-select, and batch exclude/restore (batch, filters, and failure records are current source). |
+| **Local folders** | Review, excluded, exception, and failed folders, with status counts for the current project scope, filters, multi-select, and batch exclude/restore . |
 | **Rules** | Built-in detection rules, custom manual patterns, and specified folders for the selected project. |
 | **Activity** | The local record of actions and errors. |
 | **Settings** | Preferences, login item, backup mode, permissions help, and integrations. |
@@ -279,7 +274,7 @@ iCloud and carrying the public excluded-from-sync flag; the local folder
 remains and appears under **Excluded** (orange drive icon). Mixed or
 contradictory states are **unclear** and are refused or left for review.
 **Exceptions** lists restored paths that are active again and exempt from
-automation; **Failed** lists current failure records (current source).
+automation; **Failed** lists current failure records.
 
 **Exclude folder…** in Local folders lets you choose any folder inside a
 registered project. It uses an enabled rule when one matches; otherwise, after
@@ -372,7 +367,7 @@ than guessing. Automatic handling never performs a restore.
   `*` and `?` as wildcards, and cannot duplicate a built-in or custom pattern.
   It matches directories at any depth, never files, and never overrides
   protections.
-- **Specified folders** (current source) are exact project-relative paths
+- **Specified folders**  are exact project-relative paths
   shown as `/relative/path` under **Rules > Specified folders** and tagged
   **Specific folder** in Local folders. Add one with **Choose folder…** or an
   absolute path in **Add rule**. It must already exist inside the registered
@@ -444,7 +439,7 @@ overlaps an existing registered root is rejected.
   confirm the path still exists, then **Check again**. Do not use `chmod`, ACL
   edits, or removed metadata as a workaround.
 
-### Review queues, filters, and batch actions (current source)
+### Review queues, filters, and batch actions
 
 **Local folders** has status tabs **Review** (active candidates, not exempt),
 **Excluded** (local-only targets), **Exceptions** (restored paths currently
@@ -484,7 +479,7 @@ same confirmation for that individual row (with the whole-folder warning for a
 specified folder) and never writes immediately, even though only one folder is
 involved. **Exclude folder…** likewise opens a review and confirmation.
 
-### Background scans and performance (current source)
+### Background scans and performance
 
 Background scans are read-only while they inspect project folders. While one is
 running, Local folders selection, row actions, **Exclude folder…**, Failed
@@ -529,7 +524,7 @@ and verifies that the root, path chain, and tree structure did not change.
 Readback confirms the local flag only, not that iCloud or other devices have
 converged.
 
-The **Failed** view (current source) groups failures by **Reason** (the leading
+The **Failed** view  groups failures by **Reason** (the leading
 message label), and shows the date, full path, full message, and **Show in
 Finder**. **Preflight failed** items come from read-only checks—for example a
 specified folder that is missing, unsafe, or contains protected content—and
@@ -550,6 +545,10 @@ Failure history is bounded and kept per folder path, not per attempt:
   project, relative key, rule, operation when known, reason/message, date, and
   preflight flag. A newer failure replaces the older record for that path; a
   successful retry or matching status change clears it.
+- After a successful project scan, records whose paths are definitely missing
+  are pruned automatically. A path that still exists or cannot be inspected
+  keeps its record. A configured specified folder that has disappeared can
+  still be reported as a preflight failure so its rule can be reviewed.
 - Failure records are separate from the 300-entry Activity log. They survive
   Activity log rotation and **Clear all history** (which keeps backups and
   unresolved folder failures), but are removed when their project is removed or
@@ -651,7 +650,7 @@ folder again:
    records and saves a **persistent exception** before attempting the change.
 2. If restore is refused before writing or fails during preflight or backup,
    the exception remains recorded and the folder stays under **Excluded**, with
-   the reason under **Failed** (current source). If a write, readback, or
+   the reason under **Failed** . If a write, readback, or
    post-write verification fails, state may already have changed; inspect the
    error, any backup path shown, and the current state before using
    **Retry restore…**. After a successful restore, the active folder appears
@@ -717,7 +716,7 @@ backups or unresolved failure records.
 **Activity** can be filtered by All, Successful, or Failed and searched by
 message; successful entries with a backup offer **View backup**. The **Failed**
 view is not the Activity log: it reads the persistent per-folder failure
-records (current source), one latest record per absolute path, and offers reason
+records , one latest record per absolute path, and offers reason
 filtering, **Check again**, or **Retry…**. Clearing Activity keeps those records
 until a successful retry, matching status change, project removal, or removal of
 the matching specified-folder rule.
@@ -771,8 +770,9 @@ iCloud no longer has.
 - CloudOmit never targets or deletes `.DS_Store`; a local-only `.DS_Store` is
   tolerated only in manual exclusion, and CloudOmit cannot repair a stalled
   iCloud transfer.
-- Features marked **current source** are verified in this checkout and may not
-  be present in the tagged v0.1.2 download.
+- Version 0.2.0 adds specified folders, bulk review, filters, persistent
+  failures and adaptive scanning on top of v0.1.2. Historical notes about the
+  older download remain clearly identified.
 - Restore requeues an item and may take time; it is not a promise that a missing
   cloud or device copy still exists.
 - A project containing `.git` can be registered, but the project root and
@@ -919,7 +919,7 @@ available for the selection. Use CloudOmit's management window instead.
 
 ### Why does macOS say CloudOmit cannot be opened?
 
-Version 0.1.2 is ad hoc signed and not notarized. First verify the SHA-256
+Version 0.2.0 is ad hoc signed and not notarized. First verify the SHA-256
 digest against `SHA256SUMS.txt` from the official release. Only if it matches
 and you trust the build, use **System Settings > Privacy & Security > Open
 Anyway** after attempting to open the app. Never disable Gatekeeper or System
@@ -968,7 +968,7 @@ immediately. During a read-only background scan these actions stay available: a
 single click is queued with a visible note and opens confirmation after the
 scan, and only one review can be queued at a time. If the list is empty,
 **Reset filters** clears type, search, and reason filters, and **Show all
-projects** clears the project scope. (Current source.)
+projects** clears the project scope.
 
 ### What do Review, Excluded, Exceptions, and Failed mean?
 

@@ -4,8 +4,7 @@ English | [简体中文](#简体中文)
 
 ## Supported version
 
-Security and data-safety reports are most useful for **CloudOmit 0.1.2 on macOS 14
-or later** (including the current unreleased source changes described below).
+Security and data-safety reports are most useful for **CloudOmit 0.2.0 on macOS 14 or later**.
 Older or locally modified builds may receive no coordinated fix.
 
 ## Reporting a security or data-safety problem
@@ -47,7 +46,7 @@ CloudOmit keeps a blocking first-run safety notice, public-API iCloud location
 detection, and a bounded read-only search for already-excluded known caches.
 Before the notice is acknowledged, the app must not start project watchers,
 discovery scans, or exclusions. Discovery must never add projects or change
-sync state. Current source also previews explicitly specified project-relative
+sync state. CloudOmit 0.2.0 also previews explicitly specified project-relative
 folders on Rules as manual-only whole-folder targets, supports bulk selection
 with one confirmation per batch, records per-folder failures persistently and
 separately from the bounded 300-entry Activity history, and scopes rescans to
@@ -155,7 +154,7 @@ sanitized technical details.
 ## 支持的版本
 
 与安全和数据安全有关的报告，最适用于 **macOS 14 或更高版本上的 CloudOmit
-0.1.2**（包括下文所述的当前未发布源码改动）。较旧版本或本地修改版本可能获得
+0.2.0**。较旧版本或本地修改版本可能获得
 协同修复，但优先报告当前版本。
 
 ## 报告安全或数据安全问题
@@ -189,10 +188,10 @@ sanitized technical details.
 
 CloudOmit 保留阻塞式首次启动安全提示、公开 API 的 iCloud 位置检测和有上限的
 只读已有排除缓存检查。确认前不得启动项目监控、发现扫描或排除；发现结果不得
-自动登记项目或更改同步状态。当前源码还会在规则页把显式指定的项目内相对路径
+自动登记项目或更改同步状态。CloudOmit 0.2.0 还会在规则页把显式指定的项目内相对路径
 预览为仅手动处理的整目录目标，支持每批一次确认的批量选择，将逐目录失败记录
 单独于最多 300 条活动记录持久化，并把重扫限定到变更范围。添加或预览指定目录
-本身不得更改同步状态，移除规则也不得恢复已有排除。当前源码还使用低开销的目录
+本身不得更改同步状态，移除规则也不得恢复已有排除。CloudOmit 0.2.0 还使用低开销的目录
 描述符元数据遍历与逐条目名称分类标志，过滤已排除行内部事件，按事件自适应调整
 增量扫描间隔，在后台只读扫描时保持目录操作可用而前台变更忙碌时阻止新操作，并
 最多排队一个复核请求且恢复时按当前行重新解析、重新校验后再更改。这些过滤、

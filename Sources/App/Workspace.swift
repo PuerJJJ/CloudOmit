@@ -683,6 +683,7 @@ private enum DiscoveryOutcome: Sendable {
                     }
                     var needsSave = updated != project
                     if needsSave { library.projects[index] = updated }
+                    if library.pruneMissingFailures(for: project.id) > 0 { needsSave = true }
                     for (key, reason) in result.specifiedFailures {
                         let url = project.url.appendingPathComponent(key, isDirectory: true)
                         if let previous = library.folderFailures[url.path],
